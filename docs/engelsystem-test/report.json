@@ -1,0 +1,206 @@
+[
+  {
+    "device": "iPhone 13",
+    "viewport": {
+      "width": 390,
+      "height": 664
+    },
+    "steps": [
+      {
+        "step": "01-registrierung",
+        "url": "http://localhost:8080/register?set-locale=de_DE",
+        "title": "Engel-Registrierung - Engelsystem",
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "horizontalScroll": false,
+        "wide": []
+      },
+      {
+        "step": "02-nach-registrierung",
+        "url": "http://localhost:8080/login",
+        "title": "Login - Engelsystem",
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "horizontalScroll": false,
+        "wide": []
+      },
+      {
+        "step": "03-startseite",
+        "url": "http://localhost:8080/news",
+        "title": "News - Engelsystem",
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "horizontalScroll": false,
+        "wide": []
+      },
+      {
+        "step": "04-menue",
+        "url": "http://localhost:8080/news",
+        "title": "News - Engelsystem",
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "horizontalScroll": false,
+        "wide": []
+      },
+      {
+        "step": "05-schichtliste",
+        "url": "http://localhost:8080/user-shifts",
+        "title": "Schichten - Engelsystem",
+        "scrollWidth": 630,
+        "clientWidth": 390,
+        "horizontalScroll": true,
+        "wide": [
+          "div.shift-calendar.table-responsive",
+          "div.lane",
+          "div.header.bg-dark",
+          "a",
+          "div.tick"
+        ]
+      },
+      {
+        "step": "07-eintragen-formular",
+        "url": "http://localhost:8080/shift-entries?action=create&shift_id=1&angeltype_id=1",
+        "title": "Schicht Anmeldung - Engelsystem",
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "horizontalScroll": false,
+        "wide": []
+      },
+      {
+        "step": "08-nach-eintragen",
+        "url": "http://localhost:8080/shifts?action=view&shift_id=1",
+        "title": "Festivalschicht - Engelsystem",
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "horizontalScroll": false,
+        "wide": []
+      },
+      {
+        "step": "09-meine-schichten",
+        "url": "http://localhost:8080/users?action=view",
+        "title": "helfer_ios - Engelsystem",
+        "scrollWidth": 668,
+        "clientWidth": 390,
+        "horizontalScroll": true,
+        "wide": [
+          "div.btn-group.mb-2",
+          "a.btn.btn-secondary",
+          "table.table.table-striped",
+          "thead",
+          "tr"
+        ]
+      }
+    ],
+    "signupLinkFound": true,
+    "signupUrl": "http://localhost:8080/shift-entries?action=create&shift_id=1&angeltype_id=1",
+    "myShiftsUrl": "http://localhost:8080/users?action=view",
+    "icalLinks": [
+      "http://localhost:8080/ical?key=…",
+      "https://engelsystem.de/doc/user/ical",
+      "http://localhost:8080/ical?key=…"
+    ],
+    "consoleErrors": []
+  },
+  {
+    "device": "Pixel 7",
+    "viewport": {
+      "width": 412,
+      "height": 839
+    },
+    "steps": [
+      {
+        "step": "01-registrierung",
+        "url": "http://localhost:8080/register?set-locale=de_DE",
+        "title": "Engel-Registrierung - Engelsystem",
+        "scrollWidth": 412,
+        "clientWidth": 412,
+        "horizontalScroll": false,
+        "wide": []
+      },
+      {
+        "step": "02-nach-registrierung",
+        "url": "http://localhost:8080/login",
+        "title": "Login - Engelsystem",
+        "scrollWidth": 412,
+        "clientWidth": 412,
+        "horizontalScroll": false,
+        "wide": []
+      },
+      {
+        "step": "03-startseite",
+        "url": "http://localhost:8080/news",
+        "title": "News - Engelsystem",
+        "scrollWidth": 412,
+        "clientWidth": 412,
+        "horizontalScroll": false,
+        "wide": []
+      },
+      {
+        "step": "04-menue",
+        "url": "http://localhost:8080/news",
+        "title": "News - Engelsystem",
+        "scrollWidth": 412,
+        "clientWidth": 412,
+        "horizontalScroll": false,
+        "wide": []
+      },
+      {
+        "step": "05-schichtliste",
+        "url": "http://localhost:8080/user-shifts",
+        "title": "Schichten - Engelsystem",
+        "scrollWidth": 630,
+        "clientWidth": 412,
+        "horizontalScroll": true,
+        "wide": [
+          "div.shift-calendar.table-responsive",
+          "div.lane",
+          "div.header.bg-dark",
+          "a",
+          "div.tick"
+        ]
+      },
+      {
+        "step": "07-eintragen-formular",
+        "url": "http://localhost:8080/shift-entries?action=create&shift_id=1&angeltype_id=1",
+        "title": "Schicht Anmeldung - Engelsystem",
+        "scrollWidth": 412,
+        "clientWidth": 412,
+        "horizontalScroll": false,
+        "wide": []
+      },
+      {
+        "step": "08-nach-eintragen",
+        "url": "http://localhost:8080/shifts?action=view&shift_id=1",
+        "title": "Festivalschicht - Engelsystem",
+        "scrollWidth": 412,
+        "clientWidth": 412,
+        "horizontalScroll": false,
+        "wide": []
+      },
+      {
+        "step": "09-meine-schichten",
+        "url": "http://localhost:8080/users?action=view",
+        "title": "helfer_android - Engelsystem",
+        "scrollWidth": 689,
+        "clientWidth": 412,
+        "horizontalScroll": true,
+        "wide": [
+          "div.btn-group.mb-2",
+          "a.btn.btn-secondary",
+          "table.table.table-striped",
+          "thead",
+          "tr"
+        ]
+      }
+    ],
+    "signupLinkFound": true,
+    "signupUrl": "http://localhost:8080/shift-entries?action=create&shift_id=1&angeltype_id=1",
+    "myShiftsUrl": "http://localhost:8080/users?action=view",
+    "icalLinks": [
+      "http://localhost:8080/ical?key=…",
+      "https://engelsystem.de/doc/user/ical",
+      "http://localhost:8080/ical?key=…"
+    ],
+    "consoleErrors": []
+  }
+]
