@@ -12,7 +12,8 @@ Diese Datei hält fest, was recherchiert, geprüft und noch offen ist.
 - **Keine Namen anderer Festivals oder Apps, die als Vorbild dienen, ins Repo schreiben.** Das gilt auch für
   Commit-Nachrichten, PR-Texte, Branch-Namen und Code-Kommentare. Wunsch des Nutzers, das Repo ist öffentlich.
 - Keine personenbezogenen Daten (Namen, Telefonnummern, Einladungslinks) ins Repo.
-- In Commits und PRs **keine Zeile „Generated with Claude Code“** und **nie einen Link zum Chat bzw. zur Session**.
+- In Commits und PRs **keine Zeile „Generated with Claude Code“**, **keine `Co-Authored-By`-Zeile** und
+  **nie einen Link zum Chat bzw. zur Session**.
 - Branches nach dem Schema `intnet/<thema>` benennen, nicht `claude/…`.
 
 ## Ziel
