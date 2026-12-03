@@ -12,9 +12,28 @@ Diese Datei hält fest, was recherchiert, geprüft und noch offen ist.
 - **Keine Namen anderer Festivals oder Apps, die als Vorbild dienen, ins Repo schreiben.** Das gilt auch für
   Commit-Nachrichten, PR-Texte, Branch-Namen und Code-Kommentare. Wunsch des Nutzers, das Repo ist öffentlich.
 - Keine personenbezogenen Daten (Namen, Telefonnummern, Einladungslinks) ins Repo.
+- In Commits und PRs **keine Zeile „Generated with Claude Code“** und **nie einen Link zum Chat bzw. zur Session**.
+- Branches nach dem Schema `intnet/<thema>` benennen, nicht `claude/…`.
 
 ## Ziel
-Eine Helfer-App für das Römersee Open Air: Schichten für die Helfer und Infos an sie.
+Eine Helfer- und Festival-App für das Römersee Open Air: Schichten und Infos für Helfer, Steuerung für Bereichsleitungen
+und Orga, Programm und Infos für Besucher.
+
+## Projektstand (03.12.2026)
+- Auftraggeber ist der Römersee Kulturverein, Auftragnehmer der Nutzer.
+- Erste Version zum Festival im **Sommer 2027**. Betrieb und Wartung mehrjährig durch den Auftragnehmer.
+- Anforderungen aufgenommen: [`docs/lastenheft.md`](docs/lastenheft.md) (v0.1, Bestätigung durch den Verein steht aus).
+- Pflichtenheft-Gerüst mit Bewertung der Lösungswege: [`docs/pflichtenheft.md`](docs/pflichtenheft.md).
+- Kern-Anforderungen:
+  - Einteilungs-Algorithmus alle 30 Minuten mit Bestätigung durch Bereichsleitung bzw. zentrale Orga,
+    Annahme durch den Helfer und Notfall-Einteilung
+  - Check-in per QR-Code
+  - Meldungen bei Unterbesetzung
+  - Push und Chat
+  - Besucherteil mit Lineup, Lageplan, Getränkekarte und Bar-Öffnungszeiten
+  - Offline so weit wie möglich
+  - Self-Hosting
+- Personalschlüssel liefert der Nutzer nach.
 
 ## Festival: Römersee Open Air, geprüft am 03.12.2026 auf roemersee.de
 - 37. Römersee Open Air, veranstaltet vom ehrenamtlichen Römersee Kulturverein, „seit 1981“.
@@ -34,8 +53,9 @@ Eine Helfer-App für das Römersee Open Air: Schichten für die Helfer und Infos
 2. Eine eigene PWA entwickeln
 3. Eine native App für den Store bauen
 
-Zu klären: Soll es eine Eigenentwicklung werden (z. B. als Auftrag fürs Festival) oder soll es einfach schnell laufen?
-Wie viele Helfer gibt es?
+Geklärt am 03.12.2026: Auftrag für den Verein, 100–200 Helfer, Self-Hosting, keine Vorgabe zwischen Web-App und Store-App.
+Laut Bewertung im Pflichtenheft erfüllt nur eine Eigenentwicklung alle Muss-Anforderungen zusammen mit dem Self-Hosting.
+Das ist eine Folgerung, beschlossen ist es noch nicht.
 
 ## Empfehlung aus dem Chat (Vorschlag von Claude, nicht vom Nutzer beschlossen)
 - PWA statt Store-App, oder direkt ein fertiges Tool.
@@ -102,14 +122,9 @@ Wie viele Helfer gibt es?
 - Funktionsideen: siehe [`docs/recherche-ist-zustand.md`](docs/recherche-ist-zustand.md), Abschnitt 3.
 
 ## Nächste Schritte
-1. Die offene Entscheidung oben klären: Eigenentwicklung oder schnelle Lösung?
-   Wie viele verschiedene Helfer gab es 2026? Wann ist das nächste Festival? Was fehlt an helferliste.online?
-2. Falls eine Drittanbieter-App in Frage kommt, klären: Ist die reine Crew-Nutzung ohne Ticketverkauf dauerhaft kostenlos?
-   Gibt es Grenzen? Funktioniert der Helfer-QR-Code offline? Wie steht es um Datenexport und Datenschutz?
-   Lassen sich Gutscheine (Essen und Trinken) abbilden?
-3. Engelsystem: auf einem echten iPhone und einem echten Android-Gerät testen.
-   Dafür muss es irgendwo erreichbar laufen (Hosting mit PHP ≥ 8.4 oder Docker).
-4. Klären, ob die CCC-Begriffe („Engel“, „Himmel“) für das Festival stören und ob sie sich umbenennen lassen.
+1. Offene Punkte im Lastenheft (Abschnitt 9) mit dem Nutzer bzw. Verein klären, vor allem den Personalschlüssel und die Zeitwerte *X*.
+2. Lastenheft vom Verein bestätigen lassen.
+3. Technische Entscheidung treffen (Pflichtenheft, Abschnitte 3 und 4), dann das Pflichtenheft ausfüllen.
 
 ## Technische Notizen zum Repo
 - Das GitHub-Repo nutzt SHA-256 als Git-Objektformat. Ein lokales `git init` mit SHA-1 passt nicht dazu,
