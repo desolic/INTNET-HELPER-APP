@@ -102,8 +102,19 @@ async function run(deviceName, user) {
     await page.waitForLoadState('networkidle');
     await shot('09-meine-schichten');
   }
-  // 7. iCal-Link vorhanden?
-  report.icalLinks = await page.locator('a[href*="/ical"]').evaluateAll((as) => as.map((a) => a.href.replace(/key=[^&]+/, 'key=…')));
+  // 7. iCal-Link vorhanden? Dann den Feed abrufen und die Termine zählen (Schlüssel wird nicht gespeichert).
+  const icalHrefs = await page.locator('a[href*="/ical?key="]').evaluateAll((as) => as.map((a) => a.href));
+  report.icalLinks = (await page.locator('a[href*="/ical"]').evaluateAll((as) => as.map((a) => a.href))).map((h) => h.replace(/key=[^&]+/, 'key=…'));
+  if (icalHrefs.length) {
+    const res = await page.request.get(icalHrefs[0]);
+    const body = await res.text();
+    report.icalFeed = {
+      status: res.status(),
+      contentType: res.headers()['content-type'],
+      events: (body.match(/^BEGIN:VEVENT/gm) || []).length,
+      summaries: (body.match(/^SUMMARY:.*$/gm) || []).map((s) => s.slice(8).trim()),
+    };
+  }
 
   report.consoleErrors = consoleErrors;
   await browser.close();

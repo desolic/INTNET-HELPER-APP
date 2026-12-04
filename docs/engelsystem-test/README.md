@@ -11,7 +11,7 @@ Damit soll die offene Entscheidung (fertiges Tool, eigene PWA oder Store-App) be
 - Zwei Seiten sind breiter als der Bildschirm: der Schichtkalender und die Tabelle „Meine Schichten“.
   Dort muss man seitlich wischen. Die Knöpfe zum Austragen liegen außerhalb des sichtbaren Bereichs.
 - Das Engelsystem ist **keine PWA**: kein Web-App-Manifest, kein Service Worker, kein Web Push.
-  Benachrichtigt wird per E-Mail. Außerdem gibt es einen iCal-Feed mit den eigenen Schichten (getestet, funktioniert).
+  Benachrichtigt wird per E-Mail. Außerdem gibt es einen iCal-Feed mit den eigenen Schichten. Am 03.12.2026 nachgeprüft: Er liefert die eingetragene Schicht.
 - Die API (v0) kann **nur lesen**. Eine eigene App könnte darüber Schichten und News anzeigen,
   aber keine Helfer eintragen.
 - Abweichung bei den Voraussetzungen: Laut README reicht PHP ≥ 8.2. Das Lockfile von v3.7.1 braucht aber
@@ -59,7 +59,10 @@ Die Rohdaten stehen in [`report.json`](report.json).
 ## Befunde im Einzelnen
 
 1. **Ablauf funktioniert.** Registrierung mit Handynummer, Ankunftsdatum und Teamwahl, danach Login,
-   Eintragen in eine Schicht. Die Schicht erscheint unter „Meine Schichten“ und im iCal-Feed.
+   Eintragen in eine Schicht. Die Schicht erscheint unter „Meine Schichten“.
+   Der Testlauf hat nur den iCal-Link erfasst. Den Feed selbst habe ich am 03.12.2026 für beide Testnutzer abgerufen:
+   HTTP 200, `text/calendar`, ein Termin „Festivalschicht (Bar Abend)“ am Ort „Bar Hauptbühne“.
+   Das Testskript ruft den Feed inzwischen selbst ab und schreibt das Ergebnis nach `report.json` (`icalFeed`).
 2. **Schichtkalender breiter als der Bildschirm.** Jeder Ort ist eine Spalte. Mit 2 Orten war die Seite 630 px breit.
    Vermutung, nicht getestet: Mit mehr Orten wird sie noch breiter.
 3. **„Meine Schichten“ breiter als der Bildschirm.** Die Spalte mit den Knöpfen Ansehen, Bearbeiten und Austragen
