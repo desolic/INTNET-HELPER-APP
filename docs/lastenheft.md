@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Version | 0.1 (Entwurf) |
-| Stand | 03.12.2026 |
+| Stand | 04.12.2026 |
 | Auftraggeber | Römersee Kulturverein |
 | Auftragnehmer | *(Name eintragen)* |
 | Status | Vom Auftragnehmer nach den Vorgaben des Auftraggebers zusammengestellt. **Der Verein muss den Entwurf prüfen und bestätigen.** |
@@ -111,7 +111,7 @@ Quellen: roemersee.de und helferliste.online, gelesen am 03.12.2026. Details in 
 | ID | Anforderung | Priorität |
 |---|---|---|
 | LH-F-40 | Am Schichtende wird der QR-Code des Helfers gescannt. Damit gilt die Schicht als geleistet. | Soll |
-| LH-F-41 | Aus geleisteten Schichten ergeben sich Gutscheine für Essen und Trinken sowie das Helfer-Shirt. Die Regeln sind pflegbar. | Soll |
+| LH-F-41 | Die Zahl der Gutscheine für Essen und Trinken richtet sich nach den **geleisteten Stunden**. Dazu kommt das Helfer-Shirt. Die Regeln sind pflegbar. | Soll |
 
 ### 5.6 Benachrichtigungen
 
@@ -169,7 +169,7 @@ Quellen: roemersee.de und helferliste.online, gelesen am 03.12.2026. Details in 
 | LH-NF-04 | Datenschutz nach DSGVO: nur nötige Daten, Einwilligung, Löschkonzept. Telefonnummern sehen nur Berechtigte (Bereichsleitung, Orga). | Muss |
 | LH-NF-05 | **Hosting beim Verein oder beim Auftragnehmer** (eigene Infrastruktur). | Muss |
 | LH-NF-06 | Rollen und Rechte: Helfer, Bereichsleitung, zentrale Orga, Besucher. | Muss |
-| LH-NF-07 | Oberfläche auf Deutsch. | Muss |
+| LH-NF-07 | Oberfläche auf Deutsch. Die Texte werden so angelegt, dass weitere Sprachen, zuerst Englisch, später ohne Umbau dazukommen können. | Muss |
 | LH-NF-08 | Betrieb und Wartung durch den Auftragnehmer, mehrjährig. | Muss |
 | LH-NF-09 | Hohe Verfügbarkeit während des Festivals. Die Zielwerte sind noch festzulegen. | Muss |
 
@@ -200,8 +200,8 @@ Quellen: roemersee.de und helferliste.online, gelesen am 03.12.2026. Details in 
 | 5 | Chat: Priorität (Muss oder Soll), je Bereich oder je Schicht, Moderation | Auftraggeber |
 | 6 | Bar-Auslastung: Woher kommen die Daten, z. B. manuell durch die Bar oder automatisch? | Auftraggeber und Auftragnehmer |
 | 7 | Müssen sich Besucher registrieren, oder ist der Besucherteil ohne Konto nutzbar? | Auftraggeber |
-| 8 | Gutscheine: Wie viele pro Schicht? Wird die Ausgabe vermerkt, damit nichts doppelt ausgegeben wird? | Auftraggeber |
-| 9 | Weitere Sprachen, z. B. Englisch? | Auftraggeber |
+| 8 | Gutscheine: **Geklärt am 03.12.2026:** nach geleisteten Stunden (LH-F-41). Noch offen: Wie viele Stunden ergeben einen Gutschein, getrennt nach Essen und Getränken? Zählen die geplanten Schichtstunden oder die tatsächlichen (Check-in bis Schichtende-Scan)? Wird die Ausgabe vermerkt, damit nichts doppelt ausgegeben wird? | Auftraggeber |
+| 9 | Sprachen: **Geklärt am 03.12.2026:** Start auf Deutsch, Englisch später (LH-NF-07). | – |
 | 10 | Bleiben Helferkonten über mehrere Jahre erhalten? Welche Löschfristen gelten? | Auftraggeber (Datenschutz) |
 | 11 | Budget und Vergütung | Auftraggeber und Auftragnehmer |
 | 12 | Festivaldatum 2027 und Anmeldestart | Auftraggeber |
