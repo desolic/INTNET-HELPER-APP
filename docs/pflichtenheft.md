@@ -1,21 +1,25 @@
 # Pflichtenheft: Helfer- und Festival-App Römersee Open Air
 
-| | |
-|---|---|
-| Version | 0.1 (Gerüst) |
-| Stand | 03.12.2026 |
-| Auftragnehmer | *(Name eintragen)* |
-| Auftraggeber | Römersee Kulturverein |
-| Bezug | [Lastenheft](lastenheft.md) Version 0.1 |
-| Status | **Gerüst.** Die technische Entscheidung (Abschnitt 3) ist offen. Die Abschnitte ab 4 werden danach ausgefüllt. |
+|               |                                                                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Version       | 0.2 (Entwurf)                                                                                                                                                                              |
+| Stand         | 21.12.2026                                                                                                                                                                                 |
+| Auftragnehmer | _(Name eintragen)_                                                                                                                                                                         |
+| Auftraggeber  | Römersee Kulturverein                                                                                                                                                                      |
+| Bezug         | [Lastenheft](lastenheft.md) Version 0.2                                                                                                                                                    |
+| Status        | **Entwurf.** Die technische Entscheidung (Abschnitt 3) ist getroffen. Die Abschnitte 4, 5, 7, 8 und 10 beschreiben den Stand des Codes vom 21.12.2026. Die Abschnitte 6 und 11 sind offen. |
 
 Das Pflichtenheft beschreibt, **wie** und **womit** der Auftragnehmer die Anforderungen des Lastenhefts umsetzt.
 Nach DIN 69901-5 enthält es die vom Auftragnehmer erarbeiteten Realisierungsvorgaben.
+
+Was hier als umgesetzt steht, ist am Code und an den Tests geprüft. Was nicht auf echten Geräten getestet ist,
+ist so gekennzeichnet.
 
 ## 1. Zielbestimmung
 
 Umsetzung aller Muss-Anforderungen des Lastenhefts bis zum Festival im Sommer 2027.
 Soll-Anforderungen nach Möglichkeit, Kann-Anforderungen nach Absprache.
+Ob das nächste Festival 2027 oder erst 2028 stattfindet, ist offen (Lastenheft, offener Punkt 12).
 
 ## 2. Einsatzumgebung
 
@@ -28,67 +32,318 @@ Soll-Anforderungen nach Möglichkeit, Kann-Anforderungen nach Absprache.
 Grundlage: Prüfungen vom 02. und 03.12.2026, siehe [`engelsystem-test/README.md`](engelsystem-test/README.md) und [`recherche-ist-zustand.md`](recherche-ist-zustand.md).
 Nur Geprüftes ist als Fakt eingetragen. Ungeprüftes ist als solches markiert.
 
-| Anforderung | helferliste.online (Ist) | Engelsystem v3.7.1 | Fertige Event-/Crew-Apps (SaaS) | Eigenentwicklung |
-|---|---|---|---|---|
-| Selbst eintragen und austragen (LH-F-11, -12) | ja (laut Listentext, nicht getestet) | ja (getestet) | je nach Anbieter | umsetzbar |
-| Freigabe besonderer Schichten (LH-F-14) | nicht geprüft | Engeltypen mit Einschränkung („restricted“) vorhanden, Ablauf nicht getestet | je nach Anbieter | umsetzbar |
-| Automatische Einteilung alle 30 Min. mit Bestätigung (LH-F-20 bis -26) | nicht geprüft | im Code nicht gefunden | nicht geprüft | umsetzbar, größter Aufwand |
-| Push (LH-F-50, -51) | nicht geprüft | nein, nur E-Mail | je nach Anbieter | umsetzbar (Abschnitt 4) |
-| Chat je Bereich (LH-F-61) | nicht geprüft | nein, nur Nachrichten zwischen zwei Nutzern | je nach Anbieter | umsetzbar |
-| Besucherteil (LH-F-70 bis -76) | nein | auf engelsystem.de nicht genannt | je nach Anbieter | umsetzbar |
-| Offline (LH-NF-02) | nicht geprüft | nein, kein Service Worker | je nach Anbieter | umsetzbar |
-| Hosting beim Verein oder Auftragnehmer (LH-NF-05) | nein (Dienst) | ja (Open Source, GPL-2.0) | nein (läuft beim Anbieter) | ja |
+| Anforderung                                                            | helferliste.online (Ist)             | Engelsystem v3.7.1                                                           | Fertige Event-/Crew-Apps (SaaS) | Eigenentwicklung           |
+| ---------------------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------- | -------------------------- |
+| Selbst eintragen und austragen (LH-F-11, -12)                          | ja (laut Listentext, nicht getestet) | ja (getestet)                                                                | je nach Anbieter                | umsetzbar                  |
+| Freigabe besonderer Schichten (LH-F-14)                                | nicht geprüft                        | Engeltypen mit Einschränkung („restricted“) vorhanden, Ablauf nicht getestet | je nach Anbieter                | umsetzbar                  |
+| Automatische Einteilung alle 30 Min. mit Bestätigung (LH-F-20 bis -26) | nicht geprüft                        | im Code nicht gefunden                                                       | nicht geprüft                   | umsetzbar, größter Aufwand |
+| Push (LH-F-50, -51)                                                    | nicht geprüft                        | nein, nur E-Mail                                                             | je nach Anbieter                | umsetzbar (Abschnitt 4)    |
+| Chat je Bereich (LH-F-61)                                              | nicht geprüft                        | nein, nur Nachrichten zwischen zwei Nutzern                                  | je nach Anbieter                | umsetzbar                  |
+| Besucherteil (LH-F-70 bis -76)                                         | nein                                 | auf engelsystem.de nicht genannt                                             | je nach Anbieter                | umsetzbar                  |
+| Offline (LH-NF-02)                                                     | nicht geprüft                        | nein, kein Service Worker                                                    | je nach Anbieter                | umsetzbar                  |
+| Hosting beim Verein oder Auftragnehmer (LH-NF-05)                      | nein (Dienst)                        | ja (Open Source, GPL-2.0)                                                    | nein (läuft beim Anbieter)      | ja                         |
 
-**Folgerung, noch nicht beschlossen:** Nur eine Eigenentwicklung erfüllt alle Muss-Anforderungen zusammen mit dem Self-Hosting.
-Zu prüfen ist, ob einzelne Teile auf vorhandener Open-Source-Software aufbauen können, statt alles neu zu bauen.
+**Folgerung:** Nur eine Eigenentwicklung erfüllt alle Muss-Anforderungen zusammen mit dem Self-Hosting.
 
-**Entscheidung:** *offen (Auftragnehmer)*
+**Entscheidung des Auftragnehmers vom 10.12.2026:** Eigenentwicklung als Web-App (PWA) für alle Rollen
+(Helfer, Bereichsleitung, Orga, Besucher).
+
+Nicht gewählt wurden ein fertiges Tool (Engelsystem selbst hosten, ein Dienst mit eigener App, weiter
+helferliste.online) und eine native App für den Store. Gründe und Belege:
+
+- Auf dem iPhone gibt es Web Push nur für Web-Apps, die zum Home-Bildschirm hinzugefügt wurden (ab iOS 16.4).
+  Die Helfer brauchen dafür eine Anleitung. Ob der Verein das akzeptiert, ist offen (Lastenheft, offener Punkt 21).
+- Eine Store-App muss die App-Store-Richtlinie 4.2 erfüllen, und jede Fehlerkorrektur am App-Code braucht eine neue,
+  geprüfte Version.
+- Dass Push-Nachrichten einer Store-App zuverlässiger ankommen als Web Push, ist nicht belegt.
+- Einzelheiten und Quellen stehen in `.claude/CLAUDE.md`, Abschnitt „Geprüfte Fakten“.
 
 ## 4. Systemarchitektur
 
-*Offen.* Zu entscheiden:
-- **Web-App (PWA) oder Store-App:**
-  - Auf iOS gibt es Web Push nur für Web-Apps auf dem Homescreen (ab iOS 16.4).
-  - Store-Apps müssen die App-Store-Richtlinie 4.2 erfüllen.
-  - Details in `CLAUDE.md`, Abschnitt „Geprüfte Fakten“.
-- **Offline-Strategie:** lokaler Speicher, Abgleich nach Verbindungsabbruch, Check-in-Scans offline zwischenspeichern.
-- **QR-Scan im Browser bzw. in der App:** Kamerazugriff auf iOS und Android noch prüfen.
-- **Backend, Datenbank und Push-Dienst** passend zum Self-Hosting.
+### 4.1 Überblick
+
+| Teil              | Technik                                                                                      | Ort im Repo       |
+| ----------------- | -------------------------------------------------------------------------------------------- | ----------------- |
+| Web-App (PWA)     | React 19, Vite, TypeScript, vite-plugin-pwa (Workbox), TanStack Query, i18next               | `apps/web`        |
+| Server            | Node.js, Fastify 5, TypeScript, Kysely, nodemailer, web-push                                 | `apps/server`     |
+| Gemeinsamer Code  | zod-Schemas für Eingaben, Konstanten, Zeitfunktionen (Zeitzone Europe/Berlin)                | `packages/shared` |
+| Datenbank         | PostgreSQL, Schema über Migrationen in `apps/server/src/db/migrations`                       |                   |
+| Betrieb (geplant) | Caddy als Reverse Proxy mit TLS, Docker. Die Dateien dafür gibt es noch nicht (Abschnitt 9). |                   |
+
+Web-App und Schnittstelle laufen unter derselben Adresse: Der Server liefert die gebaute Web-App aus und bedient
+die Schnittstelle unter `/api`. HTTPS ist Voraussetzung für Service Worker und Push.
+
+### 4.2 Web-App
+
+- **Eine App für alle Rollen.** Besucherseiten sind ohne Anmeldung erreichbar, der Helferbereich liegt unter
+  `/helfer`, Bereichsleitung unter `/bereich`, Orga unter `/orga`.
+- **Installation:** Web-App-Manifest mit `display: standalone` und Icons aus dem offiziellen Logo
+  ([`ci.md`](ci.md)). Die App zeigt einen Hinweis, wie man sie zum Home-Bildschirm hinzufügt.
+- **Gestaltung:** Farben, Schrift und Logo nach [`ci.md`](ci.md). Notch, Dynamic Island und Android-Aussparungen
+  werden über die Safe-Area-Werte des Browsers berücksichtigt.
+- **Offline (LH-NF-02):** Der Service Worker speichert die App-Hülle vorab, die App startet also ohne Netz.
+  Abgerufene Daten (eigene Schichten, QR-Code, Schichtplan, Profil) liegen in IndexedDB und werden offline angezeigt.
+  Eingaben brauchen eine Verbindung: Eintragen, Austragen, Profil ändern und Abmelden werden offline nicht
+  vorgemerkt. Ob Eingaben offline möglich sein sollen, ist offen (Lastenheft, offener Punkt 24).
+  Grenze: Der Speicher wird gedrosselt geschrieben. Die App schreibt zusätzlich sofort, wenn sie in den Hintergrund
+  geht. Bei einem Neuladen direkt nach einem Abruf kam dieser Schreibvorgang im Test nicht an (Chromium und WebKit,
+  je 4 Versuche).
+- **Sprache (LH-NF-07):** Alle Texte liegen in `apps/web/src/i18n/de.json` und werden über i18next geladen.
+  Weitere Sprachen kommen als weitere Datei dazu.
+
+### 4.3 Server
+
+- **Module:** `festival` (aktives Festival, Bereiche), `auth` (Registrierung, Anmeldung, Passwort zurücksetzen),
+  `me` (Profil, Verfügbarkeit, Wunschbereiche, eigene Schichten, QR-Code, Datenauskunft, Konto löschen),
+  `shifts` (Schichtplan, eintragen, austragen), `push` (Push-Abos, Empfangsbestätigung),
+  `notify` (Benachrichtigungen, Erinnerungen, E-Mail).
+- **Ereignisse im Prozess:** Module melden Ereignisse wie „Einteilung angelegt“ oder „Einteilung beendet“.
+  Das Modul `notify` macht daraus Benachrichtigungen. So bleiben die Module voneinander unabhängig.
+- **Hintergrundarbeit:** Ein Zeitgeber im Serverprozess stellt Benachrichtigungen zu, plant Erinnerungen und räumt
+  auf. Einen eigenen Dienst dafür gibt es nicht.
+- **Eingaben** prüft der Server mit denselben zod-Schemas wie die Web-App.
+
+### 4.4 Benachrichtigungen (LH-F-50, LH-F-52)
+
+Ziel: Jede Schicht-Info erreicht die Person, zuerst per Push, sonst per E-Mail.
+
+1. **Ausgang in der Datenbank.** Jede Benachrichtigung ist eine Zeile in `notification`. Ein Schlüssel je Ereignis
+   verhindert doppelte Einträge. Überholte Nachrichten laufen ab: Erinnerungen mit dem Schichtbeginn, Nachrichten zu
+   Einteilungen mit dem Schichtende, die Test-Benachrichtigung nach einer Stunde.
+2. **Zustellung.** Der Server übernimmt fällige Zeilen einzeln und sperrt sie für 5 Minuten, damit zwei
+   Serverprozesse dieselbe Zeile nicht doppelt zustellen. Notfall-Einteilungen kommen zuerst an die Reihe.
+3. **Push zuerst.** Die Nachricht geht per Web Push an alle Geräte der Person, auf denen Push eingeschaltet ist
+   (VAPID nach RFC 8292, Verschlüsselung nach RFC 8291). Der Inhalt ist für den Push-Dienst nicht lesbar.
+4. **Empfangsbestätigung.** Der Service Worker auf dem Gerät bestätigt jede Nachricht beim Server
+   (`POST /api/push/ack` mit einem Token je Zustellung). Kommt bis zur Frist keine Bestätigung, geht die Nachricht
+   per E-Mail raus. Die Frist beträgt 10 Minuten (`PUSH_ACK_MINUTES`, Vorschlag, mit dem Verein abzustimmen).
+5. **E-Mail.** Wann eine E-Mail rausgeht, zeigt die Tabelle unten. Der Server prüft die Gründe in dieser Reihenfolge. Scheitert der Versand vorübergehend, wiederholt
+   ihn der Server nach 1, 5, 15, 30 und 60 Minuten, höchstens 6 Versuche.
+6. **Aufräumen.** Erledigte Benachrichtigungen werden nach 90 Tagen gelöscht.
+
+| Grund für die E-Mail | Bedingung                                                                                                                                       |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `always`             | Die Person hat im Profil gewählt, Schicht-Infos immer auch per E-Mail zu bekommen.                                                              |
+| `urgent`             | Notfall-Einteilung: Push und E-Mail gehen immer zugleich raus.                                                                                  |
+| `push_not_accepted`  | Kein Gerät mit Push, oder kein Push-Dienst hat die Nachricht angenommen.                                                                        |
+| `push_unreliable`    | Alle Geräte, die angenommen haben, haben die letzten zwei Nachrichten nicht bestätigt, oder ein Push-Dienst hat die Aufbewahrungsfrist gekürzt. |
+| `short_notice`       | Bis zum Ablauf der Nachricht bleibt zu wenig Zeit, um auf die Bestätigung des Geräts zu warten.                                                 |
+| `no_ack`             | Push wurde angenommen, aber bis zur Frist nicht bestätigt.                                                                                      |
+
+**Anlässe (Stand 21.12.2026):** Erinnerung vor der eigenen Schicht (`SHIFT_REMINDER_MINUTES`, Vorschlag 120 Minuten,
+Lastenheft, offener Punkt 15), Einteilung durch andere (Orga, Vorschlag, Notfall), Freigabe oder Ablehnung durch die
+Bereichsleitung, Austragen durch andere, Test-Benachrichtigung aus dem Profil. Was jemand selbst in der App tut,
+löst keine Nachricht aus. Heute erzeugt die App davon nur die Erinnerung und die Test-Benachrichtigung, weil die
+Ansichten für Bereichsleitung und Orga noch fehlen. „Die Anmeldung öffnet“, Einteilungsvorschläge (LH-F-50) und
+alle Nachrichten an Bereichsleitung und Orga (LH-F-51) sind offen.
+
+**Push-Abos:**
+
+- Ein Abo gehört zu einem Gerät und einem Konto. Die Person schaltet Push im Profil ein und aus.
+  Auf dem iPhone geht das nur in der Web-App auf dem Home-Bildschirm, die App weist darauf hin.
+- Der Server nimmt nur Adressen bekannter Push-Dienste an (Liste in `apps/server/src/lib/push.ts`, änderbar über
+  `PUSH_ENDPOINT_HOSTS`), damit niemand ihn Anfragen an beliebige Adressen schicken lassen kann.
+- Abmelden, Passwort ändern und Passwort zurücksetzen entfernen Abos: beim Abmelden das Abo dieses Geräts, bei den
+  beiden anderen alle Abos der Person. Das Gerät, auf dem die Person angemeldet bleibt, trägt sein Abo wieder ein.
+- Meldet ein Push-Dienst ein Abo als erloschen (404, 410), löscht der Server es. Lehnt ein Dienst ein Abo fünfmal
+  seit dem letzten Erfolg ab, während ein anderes Abo desselben Dienstes seit der ersten Ablehnung Erfolg hatte, löscht
+  er es ebenfalls. Vorübergehende Fehler (429, 5xx, Netzwerk) zählen dabei nicht.
+
+**Format der Nachricht je Push-Dienst:**
+
+- An Apple geht das Format „Declarative Web Push“: Der Browser zeigt die Mitteilung selbst an, auch wenn der
+  Service Worker nicht läuft. Mit dem Feld `mutable` ruft Safari zusätzlich den Service Worker auf, der dann
+  bestätigt. WebKit liest `mutable` bis Safari 26.1 nur innerhalb von `notification`, ab Safari 26.2 außen. Der Server
+  setzt deshalb beide.
+- An alle anderen Dienste geht dieselbe Struktur ohne die Kennung für das Declarative-Format. Der Service Worker
+  zeigt die Mitteilung an und bestätigt danach. Grund: Firefox ab Version 162 zeigt Declarative-Nachrichten selbst an,
+  ohne den Service Worker aufzurufen. Die Bestätigung bliebe dort immer aus.
+- Auf dem Declarative-Weg geht die Bestätigung raus, bevor die Mitteilung auf dem Bildschirm steht. Der Service
+  Worker wartet darauf höchstens 3 Sekunden. „Bestätigt“ heißt dort: Der Service Worker ist auf dem Gerät gelaufen.
+
+**Nicht getestet:** Push auf echten Geräten. Die Aussagen zu Safari und Firefox stammen aus den Versionshinweisen und
+dem Quelltext der Browser (Quellen unten). Geprüft ist der Empfang im Service Worker in Chromium (Abschnitt 10).
+
+### 4.5 QR-Code
+
+Jede Person hat einen persönlichen QR-Code mit einem zufälligen Token (LH-F-30). Er lässt sich neu erzeugen und ist
+offline abrufbar. Das Scannen durch die Bereichsleitung ist noch nicht gebaut. Der Kamerazugriff im Browser auf iOS
+und Android ist dafür noch zu prüfen.
 
 ## 5. Umsetzung der Anforderungen
 
-*Offen.* Tabelle LH-ID → Umsetzung → Abnahmetest, sobald Abschnitt 4 entschieden ist.
+Stand des Codes vom 21.12.2026. „Test“ nennt den automatischen Test, der die Umsetzung prüft.
+Die Tests liegen in `apps/server/test` (Server) und `apps/web/e2e` (Ende-zu-Ende).
+
+| LH-ID           | Stand     | Umsetzung                                                                                                                                                           | Test                                       |
+| --------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| LH-F-01         | umgesetzt | Registrierung mit Name, E-Mail, Telefon, T-Shirt-Größe, Geburtsjahr, Wunschbereichen, Erfahrung und Zustimmung zum Datenschutzhinweis                               | `auth.test.ts`, `helper-flow.spec.ts`      |
+| LH-F-02         | umgesetzt | Verfügbarkeit je Zeitfenster für Festival, Aufbau und Abbau im Profil                                                                                               | `me.test.ts`                               |
+| LH-F-03         | umgesetzt | Profil ändern, Passwort ändern, Datenauskunft herunterladen, Konto löschen                                                                                          | `me.test.ts`                               |
+| LH-F-10         | umgesetzt | Schichtplan nach Bereich und Tag mit freien Plätzen                                                                                                                 | `shifts.test.ts`, `helper-flow.spec.ts`    |
+| LH-F-11, -12    | umgesetzt | Selbst eintragen und austragen                                                                                                                                      | `shifts.test.ts`, `helper-flow.spec.ts`    |
+| LH-F-13         | umgesetzt | „Meine Schichten“ als Startseite des Helferbereichs, offline lesbar                                                                                                 | `helper-flow.spec.ts`                      |
+| LH-F-14         | teilweise | Schichten mit Freigabepflicht: Die Eintragung wartet auf Freigabe. Die Freigabe durch die Bereichsleitung fehlt noch.                                               | `shifts.test.ts`                           |
+| LH-F-15         | umgesetzt | Mindestalter je Schicht, sonst je Bereich, geprüft beim Eintragen anhand des Geburtsjahrs                                                                           | `shifts.test.ts`                           |
+| LH-F-16         | teilweise | Verfügbarkeit für Auf- und Abbau wird erfasst. Die Planung durch die Orga fehlt noch.                                                                               | `me.test.ts`                               |
+| LH-F-17         | umgesetzt | Die Datenbank lässt keine Schicht über 120 Minuten zu                                                                                                               | `shifts.test.ts`                           |
+| LH-F-20 bis -27 | offen     | Einteilungs-Algorithmus und Personalschlüssel (Abschnitt 6)                                                                                                         |                                            |
+| LH-F-30         | teilweise | Persönlicher QR-Code vorhanden (Abschnitt 4.5). Das Scannen fehlt noch.                                                                                             | `me.test.ts`, `helper-flow.spec.ts`        |
+| LH-F-31 bis -33 | offen     | Fehlende, Meldungen der Bereichsleitung, Warnung bei Unterbesetzung                                                                                                 |                                            |
+| LH-F-40, -41    | offen     | Schichtende-Scan und Gutscheine                                                                                                                                     |                                            |
+| LH-F-50         | teilweise | Erinnerung vor der Schicht und Test-Benachrichtigung. Die übrigen Anlässe sind vorbereitet oder offen (Abschnitt 4.4).                                              | `notify.test.ts`, `push.spec.ts`           |
+| LH-F-51         | offen     | Push an Bereichsleitung und Orga                                                                                                                                    |                                            |
+| LH-F-52         | umgesetzt | E-Mail als Ersatz und Wahl im Profil (Abschnitt 4.4)                                                                                                                | `notify.test.ts`, `push.test.ts`           |
+| LH-F-60 bis -62 | offen     | News, Chat, Infos für Helfer. Tabellen für News und Infoseiten sind angelegt.                                                                                       |                                            |
+| LH-F-70 bis -76 | offen     | Besucherteil. Tabellen für Bühnen, Auftritte, Bars, Öffnungszeiten und Getränke sind angelegt, die Seiten sind Platzhalter.                                         |                                            |
+| LH-F-80 bis -82 | offen     | Ansicht der Bereichsleitung (Platzhalter)                                                                                                                           |                                            |
+| LH-F-90 bis -95 | offen     | Verwaltung durch die Orga (Platzhalter). Die Datenbank kennt mehrere Festivaljahre, genau eines ist aktiv.                                                          |                                            |
+| LH-NF-01        | teilweise | PWA mit Installationshinweis und Safe Areas. Geprüft in der Emulation „iPhone 13“ und „Pixel 7“, nicht auf echten Geräten.                                          | `helper-flow.spec.ts`, `safe-area.spec.ts` |
+| LH-NF-02        | teilweise | Lesen offline, Eingaben nur mit Verbindung (Abschnitt 4.2)                                                                                                          | `helper-flow.spec.ts`                      |
+| LH-NF-03        | offen     | Lasttest steht aus                                                                                                                                                  |                                            |
+| LH-NF-04        | teilweise | Siehe Abschnitt 8                                                                                                                                                   | `me.test.ts`                               |
+| LH-NF-05        | teilweise | Alle Teile sind selbst betreibbar. Die Dateien für den Betrieb fehlen noch (Abschnitt 9). Web Push läuft technisch bedingt über die Dienste der Browser-Hersteller. |                                            |
+| LH-NF-06        | teilweise | Rollen im Datenmodell: Helfer, Bereichsleitung je Bereich, Orga. Die Ansichten für Bereichsleitung und Orga fehlen noch.                                            |                                            |
+| LH-NF-07        | umgesetzt | Oberfläche auf Deutsch, Texte in einer Sprachdatei                                                                                                                  |                                            |
+| LH-NF-08, -09   | offen     | Abschnitt 9                                                                                                                                                         |                                            |
 
 ## 6. Einteilungs-Algorithmus
 
-*Offen. Hängt am Personalschlüssel (Lastenheft, offener Punkt 1).* Zu klären:
+_Offen. Hängt am Personalschlüssel (Lastenheft, offener Punkt 1)._ Zu klären:
+
 - Ziel und Nebenbedingungen formal festlegen: Vorrang hat die Besetzung der nächsten Schichten (LH-F-21), danach die Kriterien aus LH-F-22.
 - Takt alle 30 Minuten (LH-F-20). Wie verhält er sich bei kurzfristigen Änderungen zwischen zwei Läufen?
 - Ablauf: Vorschlag, Bestätigung, Eskalation, Annahme oder Ablehnung, Notfall-Einteilung (LH-F-24 bis -26).
 - Nachvollziehbarkeit: Warum wurde wer vorgeschlagen?
 
+Vorbereitet ist: Eine Einteilung trägt ihre Herkunft (`self`, `proposal`, `emergency`, `orga`) und ihren Status
+(`pending_approval`, `confirmed`, `cancelled`). Eine Schicht hat neben den Plätzen ein Feld für den Sollwert.
+
 ## 7. Datenmodell
 
-*Offen.*
+PostgreSQL, Zeitangaben als `timestamptz`. Die Migrationen `0001` bis `0003` legen diese Tabellen an:
+
+| Tabelle                                               | Inhalt                                                                                                                      | Genutzt    |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `festival`                                            | Festivaljahr mit Beginn und Ende, genau eines ist aktiv                                                                     | ja         |
+| `app_user`                                            | Konto: E-Mail, Passwort-Hash, Name, Telefon, T-Shirt-Größe, Geburtsjahr, Erfahrung, Orga-Kennzeichen, QR-Token, E-Mail-Wahl | ja         |
+| `user_session`, `password_reset`                      | Sitzungen und Links zum Zurücksetzen, jeweils nur als Hash des Tokens                                                       | ja         |
+| `area`, `area_lead`, `area_preference`                | Bereiche mit Mindestalter, Bereichsleitungen, Wunschbereiche der Helfer                                                     | ja         |
+| `shift`                                               | Schicht mit Art (regulär, Aufbau, Abbau), Zeit, Plätzen, Sollwert, Mindestalter, Freigabepflicht; höchstens 120 Minuten     | ja         |
+| `shift_assignment`                                    | Einteilung einer Person mit Status und Herkunft; je Schicht und Person höchstens eine aktive                                | ja         |
+| `availability`                                        | Verfügbarkeit je Zeitfenster für Festival, Aufbau, Abbau                                                                    | ja         |
+| `notification`                                        | Ausgang der Benachrichtigungen mit Ergebnis für Push und E-Mail (Abschnitt 4.4)                                             | ja         |
+| `push_subscription`, `push_delivery`                  | Push-Abo je Gerät; je Benachrichtigung und Gerät eine Zustellung mit Status und Zeitpunkt der Bestätigung                   | ja         |
+| `scan_event`                                          | Check-in und Schichtende                                                                                                    | noch nicht |
+| `news`, `info_page`                                   | News mit Zielgruppe, Infoseiten für Besucher und Helfer                                                                     | noch nicht |
+| `stage`, `performance`, `bar`, `bar_opening`, `drink` | Bühnen, Auftritte, Bars, Öffnungszeiten, Getränkekarte                                                                      | noch nicht |
+
+Für Personalschlüssel, Einteilungsvorschläge, Gutscheine und Chat gibt es noch keine Tabellen.
 
 ## 8. Datenschutz und Sicherheit
 
-*Offen.* Mindestens:
-- Verzeichnis der Verarbeitungstätigkeiten
-- Rechtsgrundlagen und Einwilligungen
-- Löschkonzept (Lastenheft, offener Punkt 10)
-- Rollen und Rechte (LH-NF-06)
-- Schutz der Telefonnummern (LH-NF-04)
+**Umgesetzt (Stand 21.12.2026):**
+
+- Passwörter als Argon2id-Hash, Mindestlänge 10 Zeichen.
+- Sitzung als Cookie (`HttpOnly`, `SameSite=Lax`, mit HTTPS `Secure`), Laufzeit 180 Tage, verlängert sich bei
+  Nutzung. Die Datenbank speichert nur den Hash des Sitzungs-Tokens.
+- Schreibende Anfragen nur vom eigenen Origin und nur als JSON. Sicherheits-Header mit Content Security Policy.
+- Anfragegrenzen für Anmeldung, Registrierung, Passwort-Links, Push und Test-Benachrichtigung. Ohne Anmeldung zählen
+  sie je IP-Adresse, mit Anmeldung je Konto. Hinter einem Proxy vertraut der Server dessen Angabe der Client-Adresse
+  nur, wenn der Proxy in `TRUST_PROXY` eingetragen ist.
+- Datenauskunft als Download im Profil und Löschen des Kontos mit allen zugehörigen Daten (LH-F-03).
+- Zustimmung zum Datenschutzhinweis bei der Registrierung, mit Zeitpunkt gespeichert.
+- E-Mails enthalten keine Texte, die Nutzer frei eingeben können. Die Anrede nennt deshalb keinen Namen.
+- Push: Der Inhalt ist verschlüsselt (RFC 8291). Der Push-Dienst des Browser-Herstellers sieht die Adresse des
+  Abos und Zeitpunkt und Größe der Nachricht, nicht den Text.
+
+**Offen:**
+
+- Verzeichnis der Verarbeitungstätigkeiten, Rechtsgrundlagen, Texte für Datenschutzhinweis und Impressum
+- Vertrag zur Auftragsverarbeitung zwischen Verein und Auftragnehmer (Art. 28 DSGVO)
+- Löschkonzept (Lastenheft, offener Punkt 10). Bisher festgelegt: Benachrichtigungen 90 Tage.
+- Schutz der Telefonnummern (LH-NF-04): Heute sieht jede Person nur ihre eigene. Die Regeln für Bereichsleitung und
+  Orga kommen mit deren Ansichten.
+- E-Mail-Adresse bei der Registrierung bestätigen lassen. Bisher wird sie nicht geprüft.
+- Liste der Geräte mit Push im Profil, um einzelne Geräte zu entfernen. Bisher zeigt das Profil nur die Anzahl.
+- Nach einem Wechsel der VAPID-Schlüssel müssen alle Helfer Push neu einschalten. Die App meldet das alte Abo ab,
+  abonniert aber nicht von selbst neu.
 
 ## 9. Betrieb und Wartung
 
 Der Auftragnehmer betreibt und wartet die App mehrjährig (LH-NF-08).
-Details wie Updates, Backups, Monitoring während des Festivals und Erreichbarkeit sind offen.
+Updates, Backups, Monitoring während des Festivals, Erreichbarkeit und die Zielwerte für die Verfügbarkeit (LH-NF-09)
+sind offen. Die Dateien für Caddy und Docker gibt es noch nicht.
+
+**Einstellungen** stehen in `apps/server/.env.example`. Für den Betrieb wichtig:
+
+- `PUBLIC_URL`: die öffentliche HTTPS-Adresse. Daran hängen Cookie, Origin-Prüfung und Links in E-Mails.
+- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`: Schlüssel und Kontakt für Web Push. Die Schlüssel nach dem
+  Start nicht mehr ändern, sonst werden alle Push-Abos ungültig. Der Server muss die Push-Dienste über HTTPS erreichen.
+- `SMTP_URL`, `MAIL_FROM`: Mailversand. Ohne `SMTP_URL` schreibt der Server Mails nur ins Log.
+- `TRUST_PROXY`: Adresse des Reverse Proxy.
+
+**E-Mail-Versand** (Recherche vom Dezember 2026, Quellen unten):
+
+- Versand über das Postfach bzw. den Mailserver des Vereins mit eigener Absenderadresse, nicht über einen neuen
+  eigenen Mailserver. Neue Adressen ohne Vorgeschichte haben bei Outlook.com eher Zustellprobleme, T-Online empfiehlt
+  für Cloud-Systeme ausdrücklich ein SMTP-Relay. Dass ein Relay allgemein besser zustellt, ist nicht belegt.
+- Für die Absender-Domain SPF, DKIM und DMARC einrichten, mit passender Domain im Absender. Gmail verlangt von allen
+  Absendern SPF oder DKIM, Google empfiehlt allen alle drei. Mit 100–200 Helfern bleibt die App weit unter den
+  Schwellen für Massenversender (5.000 Nachrichten am Tag).
+- Einlieferung verschlüsselt: Port 465 (RFC 8314) oder Port 587 mit erzwungenem STARTTLS. Manche Hosting-Anbieter
+  sperren ausgehend die Ports 25 und 465.
+- Eine Nachricht je Empfänger, kein Sammelversand über BCC.
+- Zeitlimits im Server: Verbindungsaufbau und Begrüßung je 15 Sekunden, Leerlauf 60 Sekunden. Das ist kürzer als
+  RFC 5321 empfiehlt, damit ein hängender Mailserver die Zustellung nicht blockiert. Im Grenzfall kann dadurch eine
+  E-Mail doppelt ankommen.
 
 ## 10. Test und Abnahme
 
-Grundlage sind die Abnahmekriterien in Lastenheft Abschnitt 8. Der Testplan ist offen.
+Grundlage sind die Abnahmekriterien in Lastenheft Abschnitt 8. Der Testplan für die Abnahme ist offen.
+
+**Automatische Tests (Stand 21.12.2026):**
+
+- Server: Vitest gegen eine eigene PostgreSQL-Testdatenbank (`apps/server/test`). Push-Dienste und Mailversand sind
+  durch Attrappen ersetzt. Die Verschlüsselung der Push-Nachricht wird mit einem echten Entschlüsselungslauf geprüft.
+- Gemeinsamer Code und Web-App: Vitest (`packages/shared/src`, `apps/web/src`).
+- Ende-zu-Ende: Playwright gegen den gebauten Server mit Testdaten (`apps/web/e2e`), Profile „iPhone 13“ (WebKit),
+  „Pixel 7“ (Chromium) und „push“ (Chromium mit erlaubten Mitteilungen). Geprüft werden der Ablauf für Helfer
+  einschließlich Offline-Anzeige, Abmelden mit und ohne Verbindung, die Safe Areas und der Push-Empfang im
+  Service Worker.
+- Befehle: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm --filter @roa/web e2e` (siehe README).
+- Letzter Lauf am 21.12.2026: Lint und Typprüfung ohne Fehler, 213 Tests bestanden (gemeinsamer Code 9, Web-App 69,
+  Server 135), Ende-zu-Ende 15 bestanden und 4 übersprungen.
+- Eine Prüfung der Benachrichtigungen im Dezember 2026 ergab 31 Befunde zu Sicherheit, Zustellung und Web-App. Sie
+  sind eingearbeitet. Eine zweite, unabhängige Prüfung dieser Korrekturen steht aus.
+
+**Nicht durch Tests abgedeckt:**
+
+- Echte Geräte. Die Emulation ersetzt sie nicht. Zu prüfen sind vor allem: Installation auf dem Home-Bildschirm,
+  Push auf dem iPhone (iOS 18 und iOS 26) und auf Android, Firefox, das Verhalten ohne Empfang auf dem Gelände.
+- Last (LH-NF-03).
+- Zustellung echter E-Mails an die großen Postfach-Anbieter.
 
 ## 11. Zeitplan bis Sommer 2027
 
-*Offen.* Abhängig von Festivaldatum und Anmeldestart (Lastenheft, offener Punkt 12).
+_Offen._ Abhängig von Festivaldatum und Anmeldestart (Lastenheft, offener Punkt 12).
+
+## Quellen
+
+Zu Abschnitt 4.4, gelesen am 21.12.2026:
+
+- Web Push: RFC 8030, RFC 8291, RFC 8292; Push API des W3C: https://w3c.github.io/push-api/
+- Declarative Web Push in Safari: https://webkit.org/blog/16535/meet-declarative-web-push/,
+  https://developer.apple.com/documentation/safari-release-notes/safari-18_4-release-notes
+- `mutable` in Safari 26.2: https://developer.apple.com/documentation/safari-release-notes/safari-26_2-release-notes
+- Declarative Web Push in Firefox 162: https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/162
+- Abmelden eines Abos bei Apple: https://bugs.webkit.org/show_bug.cgi?id=249766
+
+Zu Abschnitt 9, E-Mail-Versand:
+
+- https://support.google.com/a/answer/81126, https://support.google.com/a/answer/14229414
+- https://substrate.office.com/ip-domain-management-snds/Postmaster/Troubleshooting
+- https://postmaster.t-online.de/
+- https://www.rfc-editor.org/rfc/rfc8314.txt, https://www.rfc-editor.org/rfc/rfc5321.txt
+- https://docs.hetzner.com/cloud/servers/faq/
+- https://raw.githubusercontent.com/rspamd/rspamd/master/rules/regexp/headers.lua
