@@ -1,22 +1,33 @@
 # Projekt: Helfer-App für das Römersee Open Air
 
-## Arbeitsregeln (Stand 23.12.2026)
+## Arbeitsregeln (Stand 22.12.2026)
 
-Gilt für jede Änderung in diesem Repo. Der Block steht wortgleich in allen Repos
-und wird nur zentral geändert.
+Gilt für jede Änderung in diesem Repo. Der Block steht wortgleich in allen Repos,
+die ihn tragen, und wird nur zentral geändert.
 
 - Autor und Committer: Desolic Digital Media
   <29438240+desolic-it@users.noreply.github.com>, im Klon gesetzt mit
   `git config user.name` und `git config user.email`. Commits unsigniert
   (`git config commit.gpgsign false`), Zeitzone Europe/Berlin.
 - Commit-Nachricht: Betreff und Text auf Deutsch, keine weiteren Zeilen.
-- Branches: `intnet/<thema>` mit sprechendem Thema. Nie selbst mergen.
-- PR-Texte: Änderung, Belege, Prüfergebnis – sonst nichts.
+- Branches: `intnet/<thema>` mit sprechendem Thema. Ein vom Inhaber oder im
+  Auftrag genannter Branch geht vor. Nie selbst mergen. Kein erzwungener Push,
+  außer der Inhaber gibt ihn frei oder ein Auftrag schreibt ihn vor.
+- PR-Texte: Änderung, Belege, Prüfergebnis, sonst nichts. Gibt ein Auftrag den
+  PR-Text vor, gilt der Auftrag.
 - Commits, PR-Texte, Code und Doku enthalten nur Projektbezogenes, keine
   absoluten Pfade außerhalb des Repos.
-- Pull Requests: immer als Entwurf anlegen, in öffentlichen und privaten Repos;
-  ihr Text wird danach nicht mehr geändert.
-  Kommentare, Reviews, Releases und Tags legt in allen Repos der Inhaber an.
+- Pull Requests werden als Entwurf angelegt. PR-Text-Änderungen, Kommentare,
+  Reviews, Releases und Tags nur auf Ansage des Inhabers.
+- Websites mit `.deploy/sitemap-datum.py`: nach einem Commit, der HTML-Seiten
+  unter `.quelle/` ändert, und vor dem Push laufen lassen. Es setzt `lastmod`
+  der geänderten Seiten aus der Autorzeit und braucht die ganze Geschichte:
+  meldet `git rev-parse --is-shallow-repository` true, vorher
+  `git fetch --unshallow origin`; bleibt der Klon flach, das Skript weglassen
+  und das melden. Dann erst mit `--probe`: stellt es fast alle Einträge auf
+  denselben Tag, nicht schreiben und melden. Ändert es `sitemap.xml`:
+  `git add sitemap.xml`, dann `git commit --amend --no-edit` in denselben
+  Commit; ist der schon gepusht oder nicht der eigene, ein eigener Commit.
 - Vor jedem Push: `git fetch origin '+refs/heads/*:refs/remotes/origin/*'`,
   dann zeigt `git log --format='%an <%ae> %ad | %cn <%ce> %cd' HEAD --not --remotes`
   nur Name und Adresse oben und +0100/+0200, und keine dieser Commits trägt eine
