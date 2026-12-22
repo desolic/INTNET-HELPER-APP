@@ -1,6 +1,6 @@
 # Projekt: Helfer-App für das Römersee Open Air
 
-## Arbeitsregeln (Stand 21.12.2026)
+## Arbeitsregeln (Stand 23.12.2026)
 
 Gilt für jede Änderung in diesem Repo. Der Block steht wortgleich in allen Repos
 und wird nur zentral geändert.
@@ -14,8 +14,8 @@ und wird nur zentral geändert.
 - PR-Texte: Änderung, Belege, Prüfergebnis – sonst nichts.
 - Commits, PR-Texte, Code und Doku enthalten nur Projektbezogenes, keine
   absoluten Pfade außerhalb des Repos.
-- Pull Requests: in öffentlichen Repos legt sie der Inhaber an, in privaten
-  dürfen sie angelegt werden; ihr Text wird danach nicht mehr geändert.
+- Pull Requests: immer als Entwurf anlegen, in öffentlichen und privaten Repos;
+  ihr Text wird danach nicht mehr geändert.
   Kommentare, Reviews, Releases und Tags legt in allen Repos der Inhaber an.
 - Vor jedem Push: `git fetch origin '+refs/heads/*:refs/remotes/origin/*'`,
   dann zeigt `git log --format='%an <%ae> %ad | %cn <%ce> %cd' HEAD --not --remotes`
@@ -31,8 +31,7 @@ und wird nur zentral geändert.
 - **Keine Namen anderer Festivals oder Apps, die als Vorbild dienen, ins Repo schreiben.** Das gilt auch für
   Commit-Nachrichten, PR-Texte, Branch-Namen und Code-Kommentare. Wunsch des Inhabers, das Repo ist öffentlich.
 - Keine personenbezogenen Daten (Namen, Telefonnummern, Einladungslinks) ins Repo.
-- Das Repo ist öffentlich. Der Inhaber legt den Pull Request an. Dafür Titel, Text und den Link
-  `https://github.com/desolic/INTNET-HELPER-APP/compare/main...<branch>?quick_pull=1` liefern.
+- Das Repo ist öffentlich: Pull Requests als Entwurf anlegen, der Inhaber prüft und mergt sie.
 
 ## Stand der Arbeit
 
