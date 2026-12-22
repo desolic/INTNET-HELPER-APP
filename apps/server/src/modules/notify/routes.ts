@@ -1,0 +1,69 @@
+import type { FastifyPluginAsync } from 'fastify'
+import { rateLimitKeyByUser, requireUser } from '../../lib/auth.js'
+import { ApiError } from '../../lib/errors.js'
+import { notifyDeps } from './jobs.js'
+import { deliverNow, enqueueNotification, loadShiftSnapshot } from './service.js'
+
+/**
+ * Benachrichtigungen an Helfer bei Ereignissen, die sie nicht selbst ausgelöst haben (LH-F-50, LH-F-52).
+ * Was jemand selbst in der App tut (eintragen, austragen), sieht er dort sofort. Dafür gibt es keine Nachricht.
+ */
+const routes: FastifyPluginAsync = async (app) => {
+  const enqueueFor = async (
+    kind: 'assignment_added' | 'assignment_approved' | 'assignment_rejected' | 'assignment_cancelled',
+    assignmentId: string,
+    extra: { source?: 'self' | 'proposal' | 'emergency' | 'orga' } = {},
+  ) => {
+    const snap = await loadShiftSnapshot(app.db, assignmentId)
+    if (!snap) return
+    const { status: _status, userId, ...data } = snap
+    const id = await enqueueNotification(app.db, {
+      userId,
+      kind,
+      data: { ...data, ...extra },
+      dedupeKey: `${kind}:${assignmentId}`,
+      // Nach Schichtende ist die Nachricht überholt.
+      expiresAt: snap.endsAt,
+    })
+    if (id) app.notificationJobs.kick()
+  }
+
+  // Eingeteilt durch Orga, Vorschlag oder Notfall (LH-F-25, LH-F-26). Nur bestätigte Einteilungen.
+  app.events.on('assignment.created', async (e) => {
+    if (e.source === 'self' || e.status !== 'confirmed') return
+    await enqueueFor('assignment_added', e.assignmentId, { source: e.source })
+  })
+
+  // Freigabe durch die Bereichsleitung (LH-F-14).
+  app.events.on('assignment.decided', async (e) => {
+    await enqueueFor(e.approved ? 'assignment_approved' : 'assignment_rejected', e.assignmentId)
+  })
+
+  // Von jemand anderem ausgetragen (Orga oder Bereichsleitung).
+  app.events.on('assignment.cancelled', async (e) => {
+    if (e.byUserId === e.userId) return
+    await enqueueFor('assignment_cancelled', e.assignmentId)
+  })
+
+  // Test-Benachrichtigung aus dem Profil: zeigt, ob Push ankommt, und sonst, ob die E-Mail ankommt.
+  app.post(
+    '/me/notifications/test',
+    { config: { rateLimit: { max: 3, timeWindow: '10 minutes', keyGenerator: rateLimitKeyByUser } } },
+    async (request) => {
+      const user = requireUser(request)
+      const id = await enqueueNotification(app.db, {
+        userId: user.id,
+        kind: 'test',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      })
+      if (!id) throw new ApiError(409, 'conflict')
+      const result = await deliverNow(notifyDeps(app), id)
+      return {
+        push: result?.push ?? null,
+        email: result?.email ?? 'retry',
+      }
+    },
+  )
+}
+
+export default routes

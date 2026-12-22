@@ -1,0 +1,11 @@
+import type { Migration } from 'kysely/migration'
+import * as m0001 from './0001_grundmodell.js'
+import * as m0002 from './0002_benachrichtigungen.js'
+import * as m0003 from './0003_web_push.js'
+
+/** Alle Migrationen in fester Reihenfolge. Neue Migrationen hier eintragen. */
+export const migrations: Record<string, Migration> = {
+  '0001_grundmodell': m0001,
+  '0002_benachrichtigungen': m0002,
+  '0003_web_push': m0003,
+}

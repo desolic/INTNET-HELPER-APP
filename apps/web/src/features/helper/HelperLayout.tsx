@@ -1,0 +1,67 @@
+import { useTranslation } from 'react-i18next'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
+import { useMe } from '../../api/queries'
+import { Card, Loading } from '../../components/ui'
+import { InstallHint } from '../../pwa/InstallHint'
+import { usePushStateReport } from '../../pwa/push'
+
+/** Rahmen des Helferbereichs. Ohne Anmeldung ein Hinweis statt einer Weiterleitung, damit es auch offline klappt. */
+export function HelperLayout() {
+  const { t } = useTranslation()
+  const me = useMe()
+  const location = useLocation()
+  usePushStateReport(me.data?.id)
+  if (me.isPending) return <Loading />
+  if (!me.data) {
+    const next = encodeURIComponent(location.pathname + location.search)
+    return (
+      <section className="page">
+        <h1>{t('helper.title')}</h1>
+        <Card>
+          <p>{t('helper.loginRequired')}</p>
+          <div className="stack">
+            <Link className="btn btn-primary" to={`/anmelden?next=${next}`}>
+              {t('auth.loginTitle')}
+            </Link>
+            <Link className="btn btn-secondary" to="/registrieren">
+              {t('auth.toRegister')}
+            </Link>
+          </div>
+        </Card>
+      </section>
+    )
+  }
+  const tabs = [
+    { to: '/helfer', label: t('helper.tabs.myShifts'), end: true },
+    { to: '/helfer/schichten', label: t('helper.tabs.plan') },
+    { to: '/helfer/qr', label: t('helper.tabs.qr') },
+    { to: '/helfer/profil', label: t('helper.tabs.profile') },
+  ]
+  return (
+    <>
+      <nav className="tabs" aria-label={t('helper.title')}>
+        {tabs.map((tab) => (
+          <NavLink key={tab.to} to={tab.to} end={tab.end}>
+            {tab.label}
+          </NavLink>
+        ))}
+      </nav>
+      <InstallHint />
+      {(me.data.leadAreaIds.length > 0 || me.data.isOrga) && (
+        <div className="row" style={{ marginBottom: 12 }}>
+          {me.data.leadAreaIds.length > 0 && (
+            <Link className="btn btn-secondary" to="/bereich">
+              {t('helper.leadEntry')}
+            </Link>
+          )}
+          {me.data.isOrga && (
+            <Link className="btn btn-secondary" to="/orga">
+              {t('helper.orgaEntry')}
+            </Link>
+          )}
+        </div>
+      )}
+      <Outlet />
+    </>
+  )
+}
