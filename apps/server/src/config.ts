@@ -14,7 +14,7 @@ function isProxyEntry(entry: string): boolean {
   return /^\d{1,3}$/.test(prefix) && Number(prefix) >= 1 && Number(prefix) <= (version === 4 ? 32 : 128)
 }
 
-const schema = z.object({
+const fields = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.string().min(1),
   PUBLIC_URL: z.url().default('http://localhost:5173'),
@@ -40,7 +40,6 @@ const schema = z.object({
     .refine((list) => list.every(isProxyEntry), {
       message: 'erwartet IP-Adressen, Netze wie 172.18.0.0/16 oder loopback, linklocal, uniquelocal',
     }),
-  SESSION_SECRET: z.string().min(32),
   SMTP_URL: z.string().optional().default(''),
   MAIL_FROM: z.string().default('Römersee Open Air <helfer@example.org>'),
   /** Erinnerung so viele Minuten vor Schichtbeginn (LH-F-50). 0 schaltet die Erinnerung ab. */
@@ -67,6 +66,13 @@ const schema = z.object({
     }),
   WEB_DIST_DIR: z.string().optional().default(''),
   UPLOAD_DIR: z.string().default('./uploads'),
+})
+
+// Ohne SMTP_URL landen Mails nur im Protokoll und gelten trotzdem als verschickt (lib/mailer.ts). Im Betrieb fiele das
+// erst auf, wenn Schicht-Infos fehlen.
+const schema = fields.refine((c) => c.NODE_ENV !== 'production' || c.SMTP_URL !== '', {
+  path: ['SMTP_URL'],
+  message: 'fehlt. Bei NODE_ENV=production ist die Angabe Pflicht, sonst verschickt der Server keine E-Mails.',
 })
 
 export type Config = z.infer<typeof schema>

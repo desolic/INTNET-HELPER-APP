@@ -55,7 +55,7 @@ Diese Datei hält fest, was recherchiert, geprüft, entschieden und noch offen i
 Eine Helfer- und Festival-App für das Römersee Open Air: Schichten und Infos für Helfer, Steuerung für Bereichsleitungen
 und Orga, Programm und Infos für Besucher.
 
-## Projektstand (21.12.2026)
+## Projektstand (23.12.2026)
 
 - Auftraggeber ist der Römersee Kulturverein, Auftragnehmer der Nutzer.
 - Erste Version zum Festival im **Sommer 2027**. Betrieb und Wartung mehrjährig durch den Auftragnehmer.
@@ -63,7 +63,7 @@ und Orga, Programm und Infos für Besucher.
   die letzten Ausgaben waren 2024 und 2026. Dann wäre das nächste Festival erst 2028 (Lastenheft, offener Punkt 12).
 - Anforderungen aufgenommen: [`docs/lastenheft.md`](docs/lastenheft.md) (v0.2, Entwurf vom 21.12.2026,
   Bestätigung durch den Verein steht aus).
-- Pflichtenheft: [`docs/pflichtenheft.md`](docs/pflichtenheft.md) (v0.2 vom 21.12.2026, auf dem Branch
+- Pflichtenheft: [`docs/pflichtenheft.md`](docs/pflichtenheft.md) (v0.2 vom 23.12.2026, auf dem Branch
   `intnet/app-grundgeruest`). Es enthält die Bewertung der Lösungswege, die Entscheidung vom 10.12.2026, Architektur,
   Datenmodell, Benachrichtigungen, Sicherheit und den Stand je Anforderung. Auf `main` liegt noch das Gerüst.
 - Kern-Anforderungen:
@@ -88,7 +88,7 @@ und Orga, Programm und Infos für Besucher.
 - Umgesetzt auf `intnet/app-grundgeruest`: Registrierung, Login, Passwort zurücksetzen, Schichtplan mit Eintragen
   und Austragen, „Meine Schichten“, Profil, persönlicher QR-Code, Schicht-Infos und Erinnerungen per Web Push
   und E-Mail (LH-F-50, LH-F-52).
-  Web Push ist umgesetzt (Stand 21.12.2026): Abo je Gerät im Profil, Empfangsbestätigung durch den Service Worker,
+  Web Push ist umgesetzt (Stand 23.12.2026): Abo je Gerät im Profil, Empfangsbestätigung durch den Service Worker,
   E-Mail als Ersatz. Für Apples Push-Dienst hat die Nutzlast das Format Declarative Web Push, für alle anderen Dienste
   dieselbe Struktur ohne dieses Kennzeichen (`apps/server/src/lib/push.ts`).
   Geprüft mit Unit-Tests und in Chromium (Emulation).
@@ -152,7 +152,8 @@ pnpm-Monorepo (Node ab 22 laut `package.json`, `.nvmrc` nennt 26): `apps/server`
 - E2E mit Playwright in `apps/web` (`pnpm e2e`, Profile iPhone 13 und Pixel 7). Braucht einen laufenden Server mit
   gebauter App: `pnpm build && pnpm db:seed -- --reset`, dann
   `PUBLIC_URL=http://localhost:3000 WEB_DIST_DIR=../web/dist pnpm --filter @roa/server start`,
-  dann `pnpm --filter @roa/web e2e` (siehe `apps/web/playwright.config.ts`).
+  dann `pnpm --filter @roa/web e2e` (siehe `apps/web/playwright.config.ts`). Zwischen zwei vollen Läufen etwa eine
+  Minute warten, sonst lehnt der Server Anmeldungen ab (10 je Minute und IP-Adresse).
 - Geht curl auf lokale Adressen über einen Proxy, `NO_PROXY=127.0.0.1,localhost` voranstellen.
 - Biome formatiert kein Markdown (in `biome.json` abgeschaltet).
 
@@ -266,7 +267,7 @@ pnpm-Monorepo (Node ab 22 laut `package.json`, `.nvmrc` nennt 26): `apps/server`
   als weiterer Auftragsverarbeiter eingebunden, braucht das die vorherige Genehmigung des Vereins (Art. 28 Abs. 2).
 - Den Helfern erklären, wie sie die PWA zum Homescreen hinzufügen, sonst bekommen sie auf iOS keinen Push.
 - Schicht-Infos gehen zusätzlich per E-Mail raus, wenn Push nicht ankommt oder der Helfer im Profil wählt, sie immer
-  auch per E-Mail zu bekommen (LH-F-52). Im Code (Stand 21.12.2026, `apps/server/src/modules/notify/service.ts`)
+  auch per E-Mail zu bekommen (LH-F-52). Im Code (Stand 23.12.2026, `apps/server/src/modules/notify/service.ts`)
   heißt „nicht ankommt“: kein Push-Abo, vom Push-Dienst nicht angenommen, Abo gilt als unzuverlässig, keine
   Empfangsbestätigung des Geräts in der Frist oder zu wenig Zeit, um die Frist abzuwarten.
   Notfall-Einteilungen gehen immer zugleich per Push und E-Mail raus.
@@ -350,8 +351,13 @@ pnpm-Monorepo (Node ab 22 laut `package.json`, `.nvmrc` nennt 26): `apps/server`
 Neueste zuerst. Jede Änderung am Repo bringt ihren Eintrag im selben Commit mit. Die Commit-Kennung eines Eintrags
 wird mit der nächsten Änderung nachgetragen, weil sie vor dem Commit nicht feststeht.
 
-- **23.12.2026** Arbeitsregeln auf den Stand vom 23.12.2026 gebracht: Diese Datei ist die Projektdoku, jede Änderung
-  trägt sich hier ein. Changelog rückwirkend ab dem 03.12.2026 angelegt.
+- **23.12.2026** Benachrichtigungen nach einer zweiten, unabhängigen Prüfung überarbeitet, jede Korrektur mit Test.
+  Zustellung: Wiederholung von E-Mails bis zum Ablauf der Nachricht, Vorrang für Notfall-Einteilungen, keine E-Mail
+  mehr nach einer späten Bestätigung. Konto: Anmelden, Abmelden und Passwortwechsel gleichen Push-Abo, Offline-Speicher
+  und andere Tabs ab. Betrieb: `SESSION_SECRET` entfällt, mit `NODE_ENV=production` ist `SMTP_URL` Pflicht. Pflichtenheft
+  auf dem Stand des Codes.
+- **23.12.2026** `2d56cb2` Arbeitsregeln auf den Stand vom 23.12.2026 gebracht: Diese Datei ist die Projektdoku, jede
+  Änderung trägt sich hier ein. Changelog rückwirkend ab dem 03.12.2026 angelegt.
 - **23.12.2026** `3429bcc` Arbeitsregeln auf den Stand vom 22.12.2026 gebracht.
 - **23.12.2026** `1f900e4` Regel: Pull Requests werden immer als Entwurf angelegt.
 - **23.12.2026** `637efdb` Pflichtenheft 0.2 mit der Entscheidung vom 10.12.2026, Architektur, Datenmodell,

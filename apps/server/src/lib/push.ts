@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createECDH, createHash } from 'node:crypto'
 import { getVapidHeaders, sendNotification } from 'web-push'
 
 /** Kurzfassung einer Benachrichtigung für Web Push (LH-F-50). */
@@ -236,7 +236,14 @@ export function validateVapidConfig(vapid: VapidConfig): void {
     // mailto:…@localhost. Einen anderen Beleg gibt es nicht: Apples Doku zu BadJwtToken nennt localhost nicht.
     throw new Error('VAPID_SUBJECT darf nicht auf localhost zeigen.')
   }
+  // Probeweise signieren: web-push prüft dabei Schreibweise und Länge der Schlüssel, aber nicht, ob sie zusammengehören.
+  // Mit einem falschen Paar müssten die Push-Dienste jede Nachricht ablehnen (RFC 8292, Abschnitt 4.2).
   createVapidAuth(vapid)('https://example.org')
+  const ecdh = createECDH('prime256v1')
+  ecdh.setPrivateKey(vapid.privateKey, 'base64url')
+  if (!ecdh.getPublicKey().equals(Buffer.from(vapid.publicKey, 'base64url'))) {
+    throw new Error('VAPID_PUBLIC_KEY und VAPID_PRIVATE_KEY gehören nicht zusammen.')
+  }
 }
 
 /**

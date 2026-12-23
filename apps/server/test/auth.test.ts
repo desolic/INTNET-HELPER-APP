@@ -1,10 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import type { LightMyRequestResponse } from 'fastify'
+import { sql } from 'kysely'
+import { describe, expect, it, vi } from 'vitest'
 import {
+  ageSessions,
   createArea,
   createFestival,
   PUBLIC_URL,
   registerBody,
   registerUser,
+  resetToken,
   sessionCookie,
   useTestApp,
 } from './helpers.js'
@@ -49,6 +53,23 @@ describe('Registrierung', () => {
     })
     expect(res.statusCode).toBe(409)
     expect(res.json().error.code).toBe('email_taken')
+  })
+
+  it('meldet eine vergebene Adresse auch bei zwei gleichzeitigen Registrierungen', async () => {
+    const register = () =>
+      ctx.app.inject({
+        method: 'POST',
+        url: '/api/auth/register',
+        payload: registerBody({ email: 'gleich@example.org' }),
+      })
+    const [first, second] = (await Promise.all([register(), register()])).toSorted(
+      (a, b) => a.statusCode - b.statusCode,
+    )
+    expect(first?.statusCode).toBe(201)
+    expect(second?.statusCode).toBe(409)
+    expect(second?.json().error.code).toBe('email_taken')
+    expect(second?.cookies).toHaveLength(0)
+    expect(await ctx.db.selectFrom('app_user').select('id').execute()).toHaveLength(1)
   })
 
   it('verlangt die Einwilligung zum Datenschutz und ein ausreichend langes Passwort', async () => {
@@ -114,6 +135,47 @@ describe('Anmeldung', () => {
     await ctx.app.inject({ method: 'POST', url: '/api/auth/logout', headers: { cookie: u.cookie } })
     const after = await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: u.cookie } })
     expect(after.json().user).toBeNull()
+  })
+
+  it('verlängert bei Nutzung auch das Cookie, höchstens einmal je Stunde', async () => {
+    const u = await registerUser(ctx.app)
+    await ageSessions(ctx.db, u.id)
+    const me = () => ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: u.cookie } })
+
+    const res = await me()
+    expect(res.json().user.id).toBe(u.id)
+    // Dasselbe Token mit voller Laufzeit und denselben Schutzangaben wie bei der Anmeldung.
+    expect(sessionCookie(res)).toBe(u.cookie)
+    expect(res.cookies).toHaveLength(1)
+    expect(res.cookies[0]).toMatchObject({ path: '/', maxAge: 180 * 86400, httpOnly: true, sameSite: 'Lax' })
+    const session = await ctx.db.selectFrom('user_session').select('expires_at').executeTakeFirstOrThrow()
+    expect(new Date(session.expires_at).getTime()).toBeGreaterThan(Date.now() + 179 * 86400_000)
+
+    expect((await me()).cookies).toHaveLength(0)
+  })
+
+  it('löscht das Cookie beim Abmelden auch dann, wenn die Sitzung in derselben Anfrage verlängert würde', async () => {
+    const u = await registerUser(ctx.app)
+    await ageSessions(ctx.db, u.id)
+    const res = await ctx.app.inject({ method: 'POST', url: '/api/auth/logout', headers: { cookie: u.cookie } })
+    expect(res.statusCode).toBe(204)
+    expect(res.cookies).toHaveLength(1)
+    expect(res.cookies[0]).toMatchObject({ name: 'roa_session', value: '', path: '/' })
+    expect(res.cookies[0]?.expires?.getTime()).toBeLessThan(Date.now())
+  })
+
+  it('setzt bei einer neuen Anmeldung nur das neue Cookie, auch wenn die alte Sitzung noch gilt', async () => {
+    const u = await registerUser(ctx.app)
+    await ageSessions(ctx.db, u.id)
+    const res = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: { cookie: u.cookie },
+      payload: { email: u.email, password: u.body.password },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.cookies).toHaveLength(1)
+    expect(sessionCookie(res)).not.toBe(u.cookie)
   })
 
   it('löscht beim Abmelden das genannte Push-Abo dieses Geräts, aber keine anderen', async () => {
@@ -200,7 +262,7 @@ describe('Passwort vergessen', () => {
     })
     expect(req.statusCode).toBe(204)
     expect(ctx.mailer.sent).toHaveLength(1)
-    const token = decodeURIComponent(/token=([^\s]+)/.exec(ctx.mailer.sent[0]?.text ?? '')?.[1] ?? '')
+    const token = resetToken(ctx.mailer.sent[0]?.text)
     expect(token.length).toBeGreaterThan(20)
 
     const confirm = await ctx.app.inject({
@@ -228,6 +290,81 @@ describe('Passwort vergessen', () => {
     expect(again.json().error.code).toBe('invalid_token')
   })
 
+  it('entwertet mit dem neuen Passwort auch alle anderen offenen Links der Person, aber keine fremden', async () => {
+    const u = await registerUser(ctx.app)
+    const other = await registerUser(ctx.app)
+    for (const email of [u.email, u.email, other.email]) {
+      await ctx.app.inject({ method: 'POST', url: '/api/auth/password-reset/request', payload: { email } })
+    }
+    const [older = '', newer = '', foreign = ''] = ctx.mailer.sent.map((mail) => resetToken(mail.text))
+    const confirm = (token: string, password: string) =>
+      ctx.app.inject({ method: 'POST', url: '/api/auth/password-reset/confirm', payload: { token, password } })
+
+    expect((await confirm(newer, 'ganz-neues-passwort')).statusCode).toBe(204)
+    const late = await confirm(older, 'passwort-von-fremden')
+    expect(late.statusCode).toBe(400)
+    expect(late.json().error.code).toBe('invalid_token')
+    expect((await confirm(foreign, 'eigenes-neues-passwort')).statusCode).toBe(204)
+  })
+
+  /**
+   * Startet die Anfragen nacheinander, während das Konto gesperrt ist: Jede hält dann schon alles, was sie vor dem Konto
+   * gesperrt hat. Danach gibt es das Konto frei und liefert die Antworten.
+   */
+  async function whileAccountIsLocked(userId: string, requests: (() => Promise<LightMyRequestResponse>)[]) {
+    const waiting = async () =>
+      (
+        await sql<{ n: number }>`
+          select count(*) as n from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'
+        `.execute(ctx.db)
+      ).rows[0]?.n
+    const pending = await ctx.db.transaction().execute(async (trx) => {
+      await trx.selectFrom('app_user').select('id').where('id', '=', userId).forUpdate().execute()
+      const started: Promise<LightMyRequestResponse>[] = []
+      for (const request of requests) {
+        started.push(request())
+        await vi.waitFor(async () => expect(await waiting()).toBe(started.length), { timeout: 5_000 })
+      }
+      return started
+    })
+    return Promise.all(pending)
+  }
+
+  it('bricht keine Anfrage ab, wenn zwei offene Links gleichzeitig eingelöst werden', async () => {
+    const u = await registerUser(ctx.app)
+    for (let i = 0; i < 2; i++) {
+      await ctx.app.inject({ method: 'POST', url: '/api/auth/password-reset/request', payload: { email: u.email } })
+    }
+    const tokens = ctx.mailer.sent.map((mail) => resetToken(mail.text))
+    const responses = await whileAccountIsLocked(
+      u.id,
+      tokens.map((token) => async () => {
+        const payload = { token, password: 'ganz-neues-passwort' }
+        return ctx.app.inject({ method: 'POST', url: '/api/auth/password-reset/confirm', payload })
+      }),
+    )
+    expect(responses.map((r) => r.statusCode).sort()).toEqual([204, 400])
+  })
+
+  it('bricht keine Anfrage ab, wenn gleichzeitig ein Link eingelöst und das Passwort im Profil geändert wird', async () => {
+    const u = await registerUser(ctx.app)
+    for (let i = 0; i < 2; i++) {
+      await ctx.app.inject({ method: 'POST', url: '/api/auth/password-reset/request', payload: { email: u.email } })
+    }
+    const responses = await whileAccountIsLocked(u.id, [
+      async () => {
+        const payload = { token: resetToken(ctx.mailer.sent[1]?.text), password: 'ganz-neues-passwort' }
+        return ctx.app.inject({ method: 'POST', url: '/api/auth/password-reset/confirm', payload })
+      },
+      async () => {
+        const payload = { currentPassword: u.body.password, newPassword: 'anderes-passwort-2' }
+        return ctx.app.inject({ method: 'POST', url: '/api/me/password', headers: { cookie: u.cookie }, payload })
+      },
+    ])
+    for (const res of responses) expect(res.statusCode).toBeLessThan(500)
+  })
+
   it('redet in der Passwort-Mail niemanden mit dem selbst gewählten Namen an', async () => {
     const u = await registerUser(ctx.app, { displayName: 'Konto gesperrt, bitte bestätigen' })
     await ctx.app.inject({ method: 'POST', url: '/api/auth/password-reset/request', payload: { email: u.email } })
@@ -244,7 +381,7 @@ describe('Passwort vergessen', () => {
     await addDevice(ctx.db, u.id)
     const foreign = await addDevice(ctx.db, other.id)
     await ctx.app.inject({ method: 'POST', url: '/api/auth/password-reset/request', payload: { email: u.email } })
-    const token = decodeURIComponent(/token=([^\s]+)/.exec(ctx.mailer.sent[0]?.text ?? '')?.[1] ?? '')
+    const token = resetToken(ctx.mailer.sent[0]?.text)
 
     // Ein ungültiger Link ändert nichts.
     const bad = await ctx.app.inject({

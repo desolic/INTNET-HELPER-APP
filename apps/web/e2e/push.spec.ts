@@ -71,7 +71,16 @@ async function setup(page: Page, context: BrowserContext, origin: string) {
   })
   await cdp.send('ServiceWorker.enable')
   const id = await registrationId
+  // getNotifications() erst abfragen, wenn die Mitteilung angezeigt ist. Fragt der Test dazwischen, wenn Chromium sie
+  // schon gespeichert, aber noch nicht als angezeigt vermerkt hat, entfernt Chromium den Eintrag, und die Mitteilung
+  // taucht in keiner weiteren Abfrage auf.
   const deliver = (data: string) => cdp.send('ServiceWorker.deliverPushMessage', { origin, registrationId: id, data })
+  /** Stellt die Nachricht zu und wartet auf die Empfangsbestätigung. Sie geht erst nach der Anzeige raus. */
+  const deliverAndAwaitAck = async (message: ReturnType<typeof payload>) => {
+    const ack = context.waitForEvent('request', (r) => r.url().endsWith('/api/push/ack'))
+    await deliver(JSON.stringify(message))
+    return ack
+  }
   const shown = () =>
     worker.evaluate(async () => {
       const sw = self as unknown as ServiceWorkerGlobalScope
@@ -88,7 +97,7 @@ async function setup(page: Page, context: BrowserContext, origin: string) {
         }),
       )
     })
-  return { worker, deliver, shown }
+  return { worker, deliver, deliverAndAwaitAck, shown }
 }
 
 /** Tippt die angezeigte Mitteilung mit diesem tag an. */
@@ -107,11 +116,10 @@ test('Service Worker zeigt die Push-Nachricht an, bestätigt den Empfang und öf
   baseURL,
 }) => {
   const origin = new URL(baseURL ?? 'http://localhost:3000').origin
-  const { worker, deliver, shown } = await setup(page, context, origin)
+  const { worker, deliverAndAwaitAck, shown } = await setup(page, context, origin)
   expect(await page.evaluate(() => Notification.permission)).toBe('granted')
 
-  const ack = page.context().waitForEvent('request', (r) => r.url().endsWith('/api/push/ack'))
-  await deliver(JSON.stringify(payload(origin)))
+  const request = await deliverAndAwaitAck(payload(origin))
 
   await expect.poll(shown).toEqual([
     {
@@ -125,7 +133,6 @@ test('Service Worker zeigt die Push-Nachricht an, bestätigt den Empfang und öf
       data: { url: '/helfer/schichten' },
     },
   ])
-  const request = await ack
   expect(request.method()).toBe('POST')
   expect(request.postDataJSON()).toEqual({ id: ACK_ID })
   expect((await request.response())?.status()).toBe(204)
@@ -142,6 +149,8 @@ test('Service Worker zeigt auch bei unlesbarer Nutzlast eine Mitteilung', async 
 
   // Jede Push-Nachricht muss sichtbar werden, sonst entzieht Safari auf iOS die Erlaubnis.
   await deliver('kein json')
+  // Ohne lesbare Nutzlast gibt es keine Bestätigung, auf die der Test warten könnte.
+  await page.waitForTimeout(500)
   await expect
     .poll(shown)
     .toMatchObject([{ title: 'Römersee Open Air', body: 'Neue Info zu deinen Schichten', data: { url: '/helfer' } }])
@@ -153,7 +162,7 @@ test('Service Worker öffnet keine fremden Adressen, weder aus der Nachricht noc
   baseURL,
 }) => {
   const origin = new URL(baseURL ?? 'http://localhost:3000').origin
-  const { worker, deliver, shown } = await setup(page, context, origin)
+  const { worker, deliverAndAwaitAck, shown } = await setup(page, context, origin)
 
   for (const [index, target] of FOREIGN_TARGETS.entries()) {
     // Die Nachricht nennt ein fremdes Ziel: Angezeigt wird die Mitteilung mit dem Ersatzziel.
@@ -161,7 +170,7 @@ test('Service Worker öffnet keine fremden Adressen, weder aus der Nachricht noc
     const message = payload(origin)
     message.notification.tag = tag
     message.notification.data.url = target
-    await deliver(JSON.stringify(message))
+    await deliverAndAwaitAck(message)
     await expect.poll(async () => (await shown()).find((n) => n.tag === tag)?.data).toEqual({ url: '/helfer' })
 
     // Eine Mitteilung, die das fremde Ziel unverändert trägt, wird angetippt: Die App bleibt auf ihren Seiten.

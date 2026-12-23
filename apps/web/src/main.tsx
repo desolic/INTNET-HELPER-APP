@@ -1,35 +1,44 @@
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister'
-import { dehydrate, QueryClient } from '@tanstack/react-query'
+import { dehydrate } from '@tanstack/react-query'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { del, get, set } from 'idb-keyval'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router/dom'
-import { ApiRequestError } from './api/client'
+import { OFFLINE_CACHE_KEY, qk, syncAccountAcrossTabs } from './api/queries'
+import { createQueryClient } from './api/query-client'
 import { ToastProvider } from './components/Toast'
 import './i18n'
+import { watchInstallPrompt } from './pwa/install'
 import { router } from './routes'
 import './styles.css'
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      // Zwischengespeicherte Daten zuerst zeigen, auch offline (LH-NF-02).
-      networkMode: 'offlineFirst',
-      gcTime: 7 * 24 * 60 * 60_000,
-      retry: (count, err) => !(err instanceof ApiRequestError && err.status >= 400 && err.status < 500) && count < 2,
-    },
-    mutations: { networkMode: 'always' },
-  },
-})
+const queryClient = createQueryClient()
+syncAccountAcrossTabs(queryClient)
+watchInstallPrompt(() => Boolean(queryClient.getQueryData(qk.me)))
 
-const CACHE_KEY = 'roa-query-cache'
 const CACHE_BUSTER = 'v1'
+
+/**
+ * Aktueller Stand im Format des Persisters: alle Abfragen mit Daten, auch wenn ihr letztes Nachladen gescheitert ist.
+ * Die Voreinstellung ließe diese weg. Bei schlechtem Empfang fehlte dann nach einem Neustart das Konto, und der
+ * Helferbereich verlangte eine Anmeldung, statt QR-Code und Schichten zu zeigen.
+ */
+function snapshot(): string {
+  const clientState = dehydrate(queryClient, { shouldDehydrateQuery: (query) => query.state.data !== undefined })
+  return JSON.stringify({ buster: CACHE_BUSTER, timestamp: Date.now(), clientState })
+}
 
 // Abfragen bleiben in IndexedDB erhalten, damit eigene Schichten, QR-Code und Programm ohne Empfang verfügbar sind.
 const persister = createAsyncStoragePersister({
-  storage: { getItem: (k) => get(k), setItem: (k, v) => set(k, v), removeItem: (k) => del(k) },
-  key: CACHE_KEY,
+  storage: {
+    getItem: (k) => get(k),
+    // Den Stand erst beim Schreiben lesen, nicht den übergebenen nehmen: Der stammt von der ersten von mehreren
+    // Änderungen. Bei einem Kontowechsel stünden sonst bis zum nächsten Schreiben noch Daten des bisherigen Kontos da.
+    setItem: (k) => set(k, snapshot()),
+    removeItem: (k) => del(k),
+  },
+  key: OFFLINE_CACHE_KEY,
 })
 
 /**
@@ -43,8 +52,7 @@ const persister = createAsyncStoragePersister({
 let cacheRestored = false
 function flushCache(): void {
   if (!cacheRestored) return
-  const snapshot = { buster: CACHE_BUSTER, timestamp: Date.now(), clientState: dehydrate(queryClient) }
-  void set(CACHE_KEY, JSON.stringify(snapshot)).catch(() => undefined)
+  void set(OFFLINE_CACHE_KEY, snapshot()).catch(() => undefined)
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') flushCache()

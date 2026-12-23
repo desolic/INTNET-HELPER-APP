@@ -107,6 +107,18 @@ test('Helfer registriert sich, trägt sich ein, sieht QR-Code und Schichten auch
   await expect(page.getByText('Küche').first()).toBeVisible()
   await shot(page, '08-offline-meine-schichten')
   await context.setOffline(false)
+
+  // Schlechter Empfang: Das Gerät gilt als online, erreicht den Server aber nicht. Nach einem Neustart der App sind
+  // Konto und QR-Code trotzdem da, auch wenn die App das Konto vorher vergeblich neu geladen hat (ein Versuch, zwei
+  // Wiederholungen).
+  await page.reload()
+  await expect(page.getByText('Küche').first()).toBeVisible()
+  await page.route('**/api/**', (route) => route.abort())
+  await page.getByRole('link', { name: 'Profil' }).click()
+  // Erst der gescheiterte Stand im Offline-Speicher zeigt, dass er das Konto trotzdem behält.
+  await expect.poll(() => page.evaluate(storedStatus, JSON.stringify(['me'])), { timeout: 15_000 }).toBe('error')
+  await page.goto('/helfer/qr')
+  await expect(page.getByRole('img', { name: 'Mein QR-Code' })).toBeVisible()
 })
 
 /**
@@ -115,25 +127,26 @@ test('Helfer registriert sich, trägt sich ein, sieht QR-Code und Schichten auch
  * letzten Stand.
  */
 async function expectInOfflineCache(page: Page, queryKey: string[]) {
-  await expect.poll(() => page.evaluate(offlineCacheHas, JSON.stringify(queryKey)), { timeout: 10_000 }).toBe(true)
+  await expect.poll(() => page.evaluate(storedStatus, JSON.stringify(queryKey)), { timeout: 10_000 }).toBeTruthy()
 }
 
-async function offlineCacheHas(queryKey: string): Promise<boolean> {
+/** Zustand der Abfrage im Offline-Speicher (`success`, `error`), null, wenn sie dort fehlt */
+async function storedStatus(queryKey: string): Promise<string | null> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open('keyval-store')
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
   try {
-    if (!db.objectStoreNames.contains('keyval')) return false
+    if (!db.objectStoreNames.contains('keyval')) return null
     const value = await new Promise<unknown>((resolve, reject) => {
       const req = db.transaction('keyval').objectStore('keyval').get('roa-query-cache')
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error)
     })
-    if (typeof value !== 'string') return false
-    const cache = JSON.parse(value) as { clientState: { queries: { queryKey: unknown }[] } }
-    return cache.clientState.queries.some((q) => JSON.stringify(q.queryKey) === queryKey)
+    if (typeof value !== 'string') return null
+    const cache = JSON.parse(value) as { clientState: { queries: { queryKey: unknown; state: { status: string } }[] } }
+    return cache.clientState.queries.find((q) => JSON.stringify(q.queryKey) === queryKey)?.state.status ?? null
   } finally {
     db.close()
   }

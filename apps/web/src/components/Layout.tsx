@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet } from 'react-router'
+import { useMe } from '../api/queries'
 import { useOnline } from '../lib/online'
+import { usePushStateReport } from '../pwa/push'
 import { useServiceWorker } from '../pwa/register'
 import { BarIcon, HelperIcon, HomeIcon, InfoIcon, ProgramIcon } from './icons'
 import { Button } from './ui'
@@ -11,6 +13,9 @@ export function Layout() {
   const online = useOnline()
   const { updateReady, applyUpdate } = useServiceWorker()
   const top = useTopBarHeight()
+  const me = useMe()
+  // Hier statt im Helferbereich: Die installierte App startet auf der Startseite (start_url „/“).
+  usePushStateReport(me.data?.id)
   const items = [
     { to: '/', label: t('nav.home'), icon: <HomeIcon />, end: true },
     { to: '/programm', label: t('nav.program'), icon: <ProgramIcon /> },

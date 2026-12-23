@@ -5,7 +5,7 @@ import { endSession, startSession } from '../../lib/auth.js'
 import { hashPassword, randomToken, sha256, verifyPassword } from '../../lib/crypto.js'
 import { ApiError } from '../../lib/errors.js'
 import { getActiveFestival } from '../../lib/festival.js'
-import { AUTO_GENERATED } from '../../lib/mailer.js'
+import { AUTO_GENERATED, withoutAddresses } from '../../lib/mailer.js'
 import { parse } from '../../lib/validate.js'
 import { loadMe } from '../me/profile.js'
 
@@ -39,8 +39,11 @@ const routes: FastifyPluginAsync = async (app) => {
           qr_token: randomToken(18),
           privacy_accepted_at: new Date().toISOString(),
         })
+        // Zwei gleichzeitige Registrierungen mit derselben Adresse kommen beide an der Prüfung oben vorbei.
+        .onConflict((oc) => oc.column('email').doNothing())
         .returning('id')
-        .executeTakeFirstOrThrow()
+        .executeTakeFirst()
+      if (!created) throw new ApiError(409, 'email_taken')
       if (festival && input.preferredAreaIds.length) {
         // Nur Bereiche des aktiven Festivaljahrs übernehmen.
         const areas = await trx
@@ -111,7 +114,9 @@ const routes: FastifyPluginAsync = async (app) => {
         .select(['id', 'email'])
         .where('email', '=', email.toLowerCase())
         .executeTakeFirst()
-      // Immer dieselbe Antwort, damit niemand herausfinden kann, ob eine Adresse registriert ist.
+      // Die Antwort nennt nicht, ob die Adresse registriert ist. Geheim bleibt das trotzdem nicht: Nur bei einem
+      // vorhandenen Konto wartet die Anfrage auf den Mailserver und meldet dessen Fehler, damit niemand vergeblich auf
+      // die Mail wartet. Auch die Registrierung nennt vergebene Adressen (email_taken).
       if (user) {
         const token = randomToken()
         await app.db
@@ -124,11 +129,16 @@ const routes: FastifyPluginAsync = async (app) => {
           .execute()
         const link = `${app.config.PUBLIC_URL.replace(/\/$/, '')}/passwort-neu?token=${encodeURIComponent(token)}`
         // Anrede ohne Namen, siehe mailText in notify/content.ts.
-        await app.mailer.send({
+        const mail = {
           to: user.email,
           subject: 'Neues Passwort für die Helfer-App',
           headers: AUTO_GENERATED,
           text: `Hallo,\n\nüber diesen Link kannst du ein neues Passwort festlegen. Er gilt eine Stunde:\n${link}\n\nWenn du das nicht angefordert hast, ignoriere diese Mail einfach.`,
+        }
+        await app.mailer.send(mail).catch((err: unknown) => {
+          // Nur den Text weitergeben: Das Fehlerobjekt von nodemailer enthält die Adresse des Empfängers, und der
+          // Fehler landet im Protokoll.
+          throw new Error(`Passwort-Link nicht verschickt: ${withoutAddresses(String(err))}`)
         })
       }
       return reply.status(204).send()
@@ -143,6 +153,17 @@ const routes: FastifyPluginAsync = async (app) => {
       const tokenHash = sha256(input.token)
       const passwordHash = await hashPassword(input.password)
       const ok = await app.db.transaction().execute(async (trx) => {
+        // Zuerst das Konto sperren, danach die Links. Der Passwortwechsel im Profil hält dieselbe Reihenfolge ein.
+        // Sonst warten zwei Anfragen mit zwei offenen Links derselben Person gegenseitig aufeinander, und PostgreSQL
+        // bricht eine davon ab.
+        await trx
+          .selectFrom('app_user')
+          .select('id')
+          .where('id', '=', (eb) =>
+            eb.selectFrom('password_reset').select('user_id').where('token_hash', '=', tokenHash),
+          )
+          .forNoKeyUpdate()
+          .execute()
         const reset = await trx
           .selectFrom('password_reset')
           .select(['user_id', 'expires_at', 'used_at'])
@@ -164,6 +185,12 @@ const routes: FastifyPluginAsync = async (app) => {
         // Schicht-Infos mehr bekommen. Wer sich wieder anmeldet, dessen App trägt das Abo neu ein.
         await trx.deleteFrom('user_session').where('user_id', '=', reset.user_id).execute()
         await trx.deleteFrom('push_subscription').where('user_id', '=', reset.user_id).execute()
+        // Weitere offene Links entwerten: Wer einen davon abgefangen hat, könnte das neue Passwort sonst ersetzen.
+        await trx
+          .deleteFrom('password_reset')
+          .where('user_id', '=', reset.user_id)
+          .where('used_at', 'is', null)
+          .execute()
         return true
       })
       if (!ok) throw new ApiError(400, 'invalid_token')

@@ -63,11 +63,14 @@ const routes: FastifyPluginAsync = async (app) => {
     const passwordHash = await hashPassword(input.newPassword)
     const current = request.cookies[SESSION_COOKIE]
     await app.db.transaction().execute(async (trx) => {
+      // Das Konto zuerst, wie beim Einlösen eines Links (auth/routes.ts), damit sich beide nicht gegenseitig sperren.
       await trx
         .updateTable('app_user')
         .set({ password_hash: passwordHash, updated_at: new Date().toISOString() })
         .where('id', '=', user.id)
         .execute()
+      // Offene Links zum Zurücksetzen entwerten: Wer einen davon abgefangen hat, könnte das neue Passwort sonst ersetzen.
+      await trx.deleteFrom('password_reset').where('user_id', '=', user.id).where('used_at', 'is', null).execute()
       // Andere Geräte abmelden, das aktuelle bleibt angemeldet.
       let del = trx.deleteFrom('user_session').where('user_id', '=', user.id)
       if (current) del = del.where('token_hash', '<>', sha256(current))

@@ -67,7 +67,7 @@ describe('Anfragegrenzen', () => {
 })
 
 describe('Vertraute Proxys (TRUST_PROXY)', () => {
-  const base = { DATABASE_URL: 'postgres://x', SESSION_SECRET: 'x'.repeat(32) }
+  const base = { DATABASE_URL: 'postgres://x' }
 
   it('vertraut ohne Angabe nur Proxys auf demselben Rechner', () => {
     expect(loadConfig(base).TRUST_PROXY).toEqual(['loopback'])

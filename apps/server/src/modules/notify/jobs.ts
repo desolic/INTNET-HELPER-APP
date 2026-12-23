@@ -32,10 +32,12 @@ export function notifyDeps(app: FastifyInstance): NotifyDeps {
  * fällige Benachrichtigungen zustellen, jede Minute Erinnerungen planen, einmal pro Stunde alte Benachrichtigungen löschen.
  * Läuft ein Durchgang noch, wird kein zweiter gestartet. Die Zustellung läuft Zeile für Zeile, Notfall-Einteilungen
  * zuerst: Eine neue Notfall-Einteilung wartet höchstens auf die eine Benachrichtigung, die gerade zugestellt wird.
+ * Ein Durchgang übernimmt höchstens `passMs` lang neue Zeilen. Danach beginnt gleich der nächste, wieder mit der
+ * Planung. So kommen neue Erinnerungen auch dann an die Reihe, wenn der Mailserver hängt und sich Mails stauen.
  */
 export function startNotificationJobs(
   app: FastifyInstance,
-  options: { tickMs?: number; scheduleEveryMs?: number; cleanupEveryMs?: number } = {},
+  options: { tickMs?: number; scheduleEveryMs?: number; cleanupEveryMs?: number; passMs?: number } = {},
 ): NotificationJobs {
   const tickMs = options.tickMs ?? 15_000
   const scheduleEveryMs = options.scheduleEveryMs ?? 60_000
@@ -58,7 +60,10 @@ export function startNotificationJobs(
       await deleteOldNotifications(app.db)
     }
     await markMissedDeliveries(app.db)
-    await processDueNotifications(deps)
+    const handled = await processDueNotifications(deps, { maxMs: options.passMs, shouldStop: () => stopped })
+    // Vielleicht ist noch mehr fällig: gleich weiter statt erst beim nächsten Takt. War nichts fällig, wartet der
+    // nächste Durchgang auf den Takt, sonst liefe die Schleife ohne Pause.
+    if (handled > 0) again = true
   }
 
   const run = () => {
@@ -86,6 +91,7 @@ export function startNotificationJobs(
     kick() {
       setImmediate(run)
     },
+    // Wartet nur auf die Benachrichtigung, die gerade zugestellt wird. Die übrigen stellt der nächste Prozess zu.
     async stop() {
       stopped = true
       clearInterval(timer)

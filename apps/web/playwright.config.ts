@@ -22,7 +22,8 @@ export default defineConfig({
     serviceWorkers: 'allow',
   },
   projects: [
-    { name: 'iphone', testIgnore: /push\.spec/, use: { ...devices['iPhone 13'] } },
+    // account.spec nur einmal, sonst überschreiten alle Projekte zusammen die Anmeldungen, die der Server zulässt.
+    { name: 'iphone', testIgnore: /(push|account)\.spec/, use: { ...devices['iPhone 13'] } },
     { name: 'android', testIgnore: /push\.spec/, use: { ...devices['Pixel 7'] } },
     // Push-Empfang: Im alten Headless-Modus von Chromium sind Mitteilungen immer blockiert (selbst gemessen).
     // Der Kanal „chromium“ startet den neuen Headless-Modus, dort lassen sie sich erlauben.

@@ -21,7 +21,10 @@ export function useServiceWorker() {
   }, [])
   return {
     updateReady,
-    applyUpdate: () => {
+    applyUpdate: async () => {
+      const registration = await navigator.serviceWorker.getRegistration()
+      // Wartet keine neue Version mehr, hat sie ein anderer Tab schon aktiviert. Dann genügt es, neu zu laden.
+      if (!registration?.waiting) return window.location.reload()
       reloadWhenControlling = true
       wb?.messageSkipWaiting()
     },

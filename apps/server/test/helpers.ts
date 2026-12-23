@@ -31,7 +31,6 @@ export function useTestApp(
         NODE_ENV: 'test',
         DATABASE_URL: TEST_DATABASE_URL,
         PUBLIC_URL,
-        SESSION_SECRET: 'test-secret-test-secret-test-secret-1234',
         ...options.env,
       })
       ctx.app = await buildApp({
@@ -42,7 +41,7 @@ export function useTestApp(
         disableRateLimit: !options.rateLimit,
       })
     }
-    mailer.sent.length = 0
+    mailer.reset()
     await resetDb(db)
     testNow = Date.now()
   })
@@ -149,11 +148,29 @@ export function sessionCookie(res: LightMyRequestResponse): string {
 }
 
 /** Registriert eine Person über die API und gibt Cookie und ID zurück. */
-export async function registerUser(app: FastifyInstance, overrides: Record<string, unknown> = {}) {
+export async function registerUser(
+  app: FastifyInstance,
+  overrides: Record<string, unknown> = {},
+  remoteAddress = '127.0.0.1',
+) {
   const body = registerBody(overrides)
-  const res = await app.inject({ method: 'POST', url: '/api/auth/register', payload: body })
+  const res = await app.inject({ method: 'POST', url: '/api/auth/register', payload: body, remoteAddress })
   if (res.statusCode !== 201) throw new Error(`Registrierung fehlgeschlagen: ${res.statusCode} ${res.body}`)
   return { cookie: sessionCookie(res), id: res.json().user.id as string, email: body.email as string, body }
+}
+
+/** Das Token aus dem Link in der Mail zum Zurücksetzen des Passworts. */
+export function resetToken(mailText = ''): string {
+  return decodeURIComponent(/token=([^\s]+)/.exec(mailText)?.[1] ?? '')
+}
+
+/** Letzte Nutzung aller Sitzungen der Person vor 100 Tagen: Die nächste Anfrage an die API verlängert sie. */
+export async function ageSessions(db: Database, userId: string) {
+  await db
+    .updateTable('user_session')
+    .set({ last_seen_at: hoursFromNow(-100 * 24), expires_at: hoursFromNow(80 * 24) })
+    .where('user_id', '=', userId)
+    .execute()
 }
 
 export async function makeOrga(db: Database, userId: string) {

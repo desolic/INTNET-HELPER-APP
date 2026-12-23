@@ -4,7 +4,7 @@ import cookie from '@fastify/cookie'
 import helmet from '@fastify/helmet'
 import rateLimit from '@fastify/rate-limit'
 import fastifyStatic from '@fastify/static'
-import Fastify, { type FastifyInstance } from 'fastify'
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
 import type { Config } from './config.js'
 import type { Database } from './db/index.js'
 import { registerSessionHook } from './lib/auth.js'
@@ -35,14 +35,17 @@ export interface AppOptions {
   pushTransport?: PushTransport | null
   /** Hintergrundarbeit für Benachrichtigungen starten. Standard: außer in Tests. */
   jobs?: boolean
-  logger?: boolean
+  /** true = Protokoll auf die Standardausgabe. Nur für Tests: ein eigenes Ziel. */
+  logger?: boolean | { write(line: string): void }
   /** Nur für Tests: Anfragegrenzen abschalten. */
   disableRateLimit?: boolean
 }
 
 export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: opts.logger ?? false,
+    logger: opts.logger
+      ? { serializers: { req: requestForLog }, ...(opts.logger === true ? {} : { stream: opts.logger }) }
+      : false,
     // Nur den genannten Proxys glauben. Mit `true` könnte jeder Aufrufer seine Adresse über X-Forwarded-For selbst
     // bestimmen und damit die Anfragegrenzen je IP-Adresse umgehen.
     trustProxy: opts.config.TRUST_PROXY,
@@ -73,6 +76,14 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.removeContentTypeParser('text/plain')
 
   const https = opts.config.PUBLIC_URL.startsWith('https://')
+  if (https && !opts.mailer && !opts.config.SMTP_URL) {
+    // Bei NODE_ENV=production startet der Server so gar nicht (config.ts). Fehlt im Betrieb auch NODE_ENV, bleibt als
+    // Hinweis nur die https-Adresse. Kein Abbruch: Auch Tests auf echten Geräten brauchen https.
+    app.log.warn(
+      'SMTP_URL fehlt: Der Server verschickt KEINE E-Mails. Schicht-Infos und Passwort-Links stehen nur in diesem ' +
+        'Protokoll und gelten trotzdem als verschickt. Im Betrieb SMTP_URL und NODE_ENV=production setzen.',
+    )
+  }
   await app.register(helmet, {
     // Ohne HTTPS (lokale Entwicklung) weder HSTS noch upgrade-insecure-requests, sonst lädt Safari/WebKit nichts.
     strictTransportSecurity: https ? { maxAge: 31536000 } : false,
@@ -96,18 +107,20 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     ...(opts.disableRateLimit ? { allowList: () => true } : {}),
   })
 
-  // Schreibende Anfragen nur vom eigenen Origin.
   const allowedOrigin = new URL(opts.config.PUBLIC_URL).origin
-  app.addHook('onRequest', async (request) => {
+  app.addHook('onRequest', async (request, reply) => {
+    // Antworten der API enthalten persönliche Daten. Auf einem geteilten Gerät sollen sie nach dem Abmelden nicht im
+    // Zwischenspeicher des Browsers liegen. An dieser Stelle gilt das auch für Fehler wie 403 und 404.
+    if (isApiPath(request.url)) reply.header('cache-control', 'no-store')
+    // Schreibende Anfragen nur vom eigenen Origin.
     if (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS') return
     const origin = request.headers.origin
     if (origin && origin !== allowedOrigin) throw new ApiError(403, 'forbidden')
   })
 
-  registerSessionHook(app)
-
   await app.register(
     async (api) => {
+      registerSessionHook(api)
       api.get('/health', async () => ({ ok: true }))
       for (const mod of modules) await api.register(mod)
     },
@@ -127,6 +140,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
           reply.header('cache-control', 'no-cache')
         } else if (path.includes(`${join('/', 'assets', '/')}`)) {
           reply.header('cache-control', 'public, max-age=31536000, immutable')
+        } else if (path.includes(`${join('/', 'icons', '/')}`)) {
+          // Chrome lädt das Symbol einer Mitteilung, bevor es sie anzeigt. Bei schlechtem Netz soll es dafür nicht
+          // jedes Mal beim Server nachfragen, auch nicht nach Ablauf der Woche.
+          reply.header('cache-control', 'public, max-age=604800, stale-while-revalidate=31536000')
         }
       },
     })
@@ -141,6 +158,20 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   return app
 }
 
+/**
+ * Anfrage im Protokoll: wie der Standard von Fastify, aber ohne den Abfrageteil der URL. Darin steht beim Zurücksetzen
+ * des Passworts der noch gültige Link (/passwort-neu?token=…).
+ */
+function requestForLog(request: FastifyRequest) {
+  return {
+    method: request.method,
+    url: request.url.split('?')[0],
+    host: request.host,
+    remoteAddress: request.ip,
+    remotePort: request.socket?.remotePort,
+  }
+}
+
 /** Web Push nur mit VAPID-Schlüsseln. Fehlerhafte Angaben fallen schon beim Start auf. */
 function pushTransportFrom(config: Config): PushTransport | null {
   if (!config.VAPID_PUBLIC_KEY || !config.VAPID_PRIVATE_KEY) return null
@@ -153,13 +184,17 @@ function pushTransportFrom(config: Config): PushTransport | null {
   return createWebPushTransport(vapid)
 }
 
+function isApiPath(url: string): boolean {
+  return /^\/api(?:[/?]|$)/.test(url)
+}
+
 /**
  * Pfade der App bekommen index.html, damit das Routing im Browser greift. Fehlende Dateien (z. B. alte gehashte Dateien
  * nach einem Update) bekommen ein echtes 404 statt HTML, sonst scheitert der Browser mit einem falschen Inhaltstyp.
  */
 function isAppRoute(url: string): boolean {
   const path = url.split('?')[0] ?? ''
-  if (path.startsWith('/api/') || path === '/api' || path.startsWith('/assets/')) return false
+  if (isApiPath(url) || path.startsWith('/assets/')) return false
   const last = path.slice(path.lastIndexOf('/') + 1)
   return !last.includes('.')
 }

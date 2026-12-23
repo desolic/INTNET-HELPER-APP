@@ -3,14 +3,12 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useMe } from '../../api/queries'
 import { Card, Loading } from '../../components/ui'
 import { InstallHint } from '../../pwa/InstallHint'
-import { usePushStateReport } from '../../pwa/push'
 
 /** Rahmen des Helferbereichs. Ohne Anmeldung ein Hinweis statt einer Weiterleitung, damit es auch offline klappt. */
 export function HelperLayout() {
   const { t } = useTranslation()
   const me = useMe()
   const location = useLocation()
-  usePushStateReport(me.data?.id)
   if (me.isPending) return <Loading />
   if (!me.data) {
     const next = encodeURIComponent(location.pathname + location.search)
@@ -61,7 +59,8 @@ export function HelperLayout() {
           )}
         </div>
       )}
-      <Outlet />
+      {/* Mit einem anderen Konto neu aufbauen: Formulare und Anzeigen dürfen nichts vom bisherigen übernehmen. */}
+      <Outlet key={me.data.id} />
     </>
   )
 }

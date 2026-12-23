@@ -9,7 +9,7 @@ export function HomePage() {
   const festival = useFestival()
   const me = useMe()
   const myShifts = useMyShifts(Boolean(me.data))
-  const next = (myShifts.data ?? []).find((a) => new Date(a.shift.endsAt).getTime() > Date.now())
+  const next = me.data ? myShifts.data?.find((a) => new Date(a.shift.endsAt).getTime() > Date.now()) : undefined
 
   if (festival.isPending) return <Loading />
   return (

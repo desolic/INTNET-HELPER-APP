@@ -31,6 +31,21 @@ describe('safeInternalPath', () => {
     expect(safeInternalPath(target, ORIGIN)).toBe('/helfer')
   })
 
+  it.each([
+    ['Punkt-Segment', '/.//example.org/fremd'],
+    ['zwei Punkte', '/..//example.org/fremd'],
+    ['kodierter Punkt', '/%2e//example.org/fremd'],
+    ['Punkt-Segmente nach einem Pfad der App', '/helfer/..//example.org/fremd'],
+    ['Backslashes nach dem Punkt', '/.\\\\example.org/fremd'],
+    ['vollständige Adresse dieser App', `${ORIGIN}//example.org/fremd`],
+  ])('ersetzt auch Ziele, deren Pfad allein eine fremde Adresse ergibt: %s', (_name, target) => {
+    // Gegenprobe: Die Origin ist die eigene, erst der Pfad für sich gelesen führt aus der App.
+    const url = new URL(target, ORIGIN)
+    expect(url.origin).toBe(ORIGIN)
+    expect(new URL(url.pathname, ORIGIN).origin).not.toBe(ORIGIN)
+    expect(safeInternalPath(target, ORIGIN)).toBe('/helfer')
+  })
+
   it('nimmt den Ersatzpfad, wenn kein Ziel angegeben ist', () => {
     expect(safeInternalPath(undefined, ORIGIN)).toBe('/helfer')
     expect(safeInternalPath(null, ORIGIN)).toBe('/helfer')

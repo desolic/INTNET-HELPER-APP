@@ -6,6 +6,7 @@ import { buildApp } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
 import { createDb } from '../src/db/index.js'
 import { TEST_DATABASE_URL } from './global-setup.js'
+import { ageSessions, registerUser, resetDb } from './helpers.js'
 
 describe('Auslieferung der Web-App', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'roa-web-'))
@@ -13,10 +14,11 @@ describe('Auslieferung der Web-App', async () => {
   writeFileSync(join(dir, 'sw.js'), 'self.x=1')
   mkdirSync(join(dir, 'assets'))
   writeFileSync(join(dir, 'assets', 'index-abc.js'), 'console.log(1)')
+  mkdirSync(join(dir, 'icons'))
+  writeFileSync(join(dir, 'icons', 'icon-192.png'), 'png')
   const db = createDb(TEST_DATABASE_URL, 1)
   const config = loadConfig({
     DATABASE_URL: TEST_DATABASE_URL,
-    SESSION_SECRET: 'test-secret-test-secret-test-secret-1234',
     WEB_DIST_DIR: dir,
   })
   const app = await buildApp({ config, db })
@@ -53,6 +55,26 @@ describe('Auslieferung der Web-App', async () => {
     expect(sw.headers['cache-control']).toBe('no-cache')
     const asset = await app.inject({ method: 'GET', url: '/assets/index-abc.js' })
     expect(asset.headers['cache-control']).toContain('immutable')
+  })
+
+  it('hält das Symbol der Mitteilungen vor, auch nach Ablauf der Woche', async () => {
+    const icon = await app.inject({ method: 'GET', url: '/icons/icon-192.png' })
+    expect(icon.statusCode).toBe(200)
+    expect(icon.headers['cache-control']).toBe('public, max-age=604800, stale-while-revalidate=31536000')
+  })
+
+  it('setzt das Sitzungs-Cookie nie an einer statischen Datei', async () => {
+    await resetDb(db)
+    const user = await registerUser(app)
+    await ageSessions(db, user.id)
+    for (const url of ['/assets/index-abc.js', '/icons/icon-192.png', '/helfer']) {
+      const res = await app.inject({ method: 'GET', url, headers: { cookie: user.cookie } })
+      expect(res.statusCode, url).toBe(200)
+      expect(res.headers['set-cookie'], url).toBeUndefined()
+    }
+    // Dieselbe Sitzung wird an der API verlängert.
+    const me = await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: user.cookie } })
+    expect(me.headers['set-cookie']).toContain('roa_session=')
   })
 
   it('setzt Sicherheits-Header', async () => {

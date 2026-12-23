@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { get, post, put } from '../api/client'
+import { ApiRequestError, get, post, put } from '../api/client'
 import { isIos, isStandalone } from './install'
 
 /**
@@ -15,8 +15,12 @@ const PUSH_USER_KEY = 'roa.pushUser'
 const REPORT_INTERVAL_MS = 5 * 60_000
 /** Wie qk.me in api/queries.ts. Nicht importiert, weil queries.ts beim Abmelden dieses Modul nutzt. */
 const ME_KEY = ['me'] as const
+const SERVER_KEY = ['push', 'key'] as const
 
-/** `unknown`: Der Status ließ sich nicht mit dem Server abgleichen (z. B. ohne Verbindung). */
+/**
+ * `unknown`: Der Status ließ sich nicht mit dem Server abgleichen (z. B. ohne Verbindung), oder der Service Worker ist
+ * noch nicht bereit.
+ */
 export type PushState =
   | 'checking'
   | 'not-configured'
@@ -123,7 +127,30 @@ function hasServerKey(sub: PushSubscription, publicKey: string): boolean {
   return sameKey(sub.options.applicationServerKey, keyBytes(publicKey))
 }
 
-let lastReport: { at: number; userId: string; promise: Promise<PushReport> } | null = null
+/** Hat der Server das Abo endgültig abgelehnt (Adresse nicht zugelassen, Push nicht eingerichtet)? */
+function isRejected(err: unknown): boolean {
+  return err instanceof ApiRequestError && (err.status === 400 || err.status === 409)
+}
+
+/**
+ * Trägt das Abo beim Server ein. Lehnt er es endgültig ab, meldet die App es im Browser
+ * wieder ab. Sonst versuchte jede Statusmeldung dasselbe von Neuem.
+ */
+async function saveSubscription(sub: PushSubscription): Promise<void> {
+  try {
+    await put('/push/subscription', { subscription: sub.toJSON(), installationId: installationId() })
+  } catch (err) {
+    if (isRejected(err)) {
+      writeStorage(PUSH_USER_KEY, null)
+      await sub.unsubscribe().catch(() => false)
+    }
+    throw err
+  }
+}
+
+let lastReport: { at: number; userId: string; permission: Permission; promise: Promise<PushReport> } | null = null
+/** Serverschlüssel aus der letzten beantworteten Statusmeldung. undefined, solange keine Antwort einen genannt hat. */
+let reportedKey: string | null | undefined
 
 /**
  * Meldet dem Server, ob Push auf diesem Gerät noch erlaubt und abonniert ist, und liefert, ob er das Abo kennt.
@@ -132,11 +159,18 @@ let lastReport: { at: number; userId: string; promise: Promise<PushReport> } | n
  */
 export function reportPushState(userId: string, options: { force?: boolean } = {}): Promise<PushReport> {
   const now = Date.now()
-  if (!options.force && lastReport && lastReport.userId === userId && now - lastReport.at < REPORT_INTERVAL_MS) {
+  const perm = permission()
+  // Eine gemerkte Meldung gilt nur für dasselbe Konto und dieselbe Erlaubnis.
+  if (
+    !options.force &&
+    lastReport?.userId === userId &&
+    lastReport.permission === perm &&
+    now - lastReport.at < REPORT_INTERVAL_MS
+  ) {
     return lastReport.promise
   }
   const promise = sendPushState(userId).catch((): PushReport => 'unverified')
-  const report = { at: now, userId, promise }
+  const report = { at: now, userId, permission: perm, promise }
   lastReport = report
   // Eine gescheiterte Meldung nicht merken: Der nächste Anlass (z. B. Wechsel in den Vordergrund) meldet neu.
   void promise.then((result) => {
@@ -161,6 +195,7 @@ async function sendPushState(userId: string): Promise<PushReport> {
     endpoint: sub?.endpoint ?? null,
     permission: perm,
   })
+  reportedKey = publicKey
   if (!sub) return 'absent'
   if (typeof publicKey === 'string' && !hasServerKey(sub, publicKey)) {
     // Ein Abo gilt nur für den Serverschlüssel, mit dem es angelegt wurde (RFC 8292). Nach einem Schlüsselwechsel
@@ -180,7 +215,12 @@ async function sendPushState(userId: string): Promise<PushReport> {
   }
   // publicKey null: Push ist auf dem Server nicht eingerichtet, er nähme das Abo nicht an.
   if (perm !== 'granted' || publicKey === null) return 'absent'
-  await put('/push/subscription', { subscription: sub.toJSON(), installationId: installationId() })
+  try {
+    await saveSubscription(sub)
+  } catch (err) {
+    if (isRejected(err)) return 'absent'
+    throw err
+  }
   return 'known'
 }
 
@@ -238,7 +278,13 @@ export async function disablePushOnDevice(options: { tellServer: boolean; forget
 /** Meldet regelmäßig den Push-Status dieses Geräts: beim Start und wenn die App wieder in den Vordergrund kommt. */
 export function usePushStateReport(userId: string | undefined): void {
   useEffect(() => {
-    if (!userId) return
+    if (!userId) {
+      // Niemand angemeldet. Mit der Sitzung kann der Server auch das Abo dieses Geräts gelöscht haben (z. B. nach einem
+      // Passwortwechsel auf einem anderen Gerät). Meldet sich dieselbe Person wieder an, muss die App deshalb neu
+      // melden, statt die letzte Meldung weiterzuverwenden.
+      lastReport = null
+      return
+    }
     void reportPushState(userId)
     const onVisible = () => {
       if (document.visibilityState === 'visible') void reportPushState(userId)
@@ -252,7 +298,7 @@ export function usePushStateReport(userId: string | undefined): void {
 export function usePush(userId: string) {
   const qc = useQueryClient()
   const key = useQuery({
-    queryKey: ['push', 'key'],
+    queryKey: SERVER_KEY,
     queryFn: () => get<{ publicKey: string | null }>('/push/key'),
     staleTime: 60 * 60_000,
   })
@@ -262,39 +308,77 @@ export function usePush(userId: string) {
   const [error, setError] = useState<unknown>(null)
   const [notAllowed, setNotAllowed] = useState(false)
   const reg = useRef<ServiceWorkerRegistration | null>(null)
+  /** Zählt Prüfungen und Einschaltvorgänge. Eine Prüfung zeigt ihr Ergebnis nur, wenn danach nichts Neues begann. */
+  const run = useRef(0)
 
   const check = useCallback(
     async (force = false) => {
       if (publicKey === undefined) return
-      if (publicKey === null) return setState('not-configured')
-      if (isIos() && !isStandalone()) return setState('needs-install')
-      if (!pushSupported()) return setState('unsupported')
-      reg.current = await registration()
-      if (!reg.current) return setState('unsupported')
-      if (permission() === 'denied') {
-        void reportPushState(userId, { force: true })
-        return setState('denied')
+      const current = ++run.current
+      const show = (next: PushState) => {
+        if (current !== run.current) return
+        setState(next)
+        // Fehler vom Einschalten gelten nur, solange Push noch aus ist.
+        if (next !== 'inactive') {
+          setError(null)
+          setNotAllowed(false)
+        }
       }
-      // Abo mit einem alten Serverschlüssel vorher entfernen. Beim Einschalten darf vor subscribe() nichts warten,
-      // sonst verfällt auf iOS die Nutzeraktion (Apple: subscribe direkt im Event-Handler aufrufen).
-      const sub = await reg.current.pushManager.getSubscription()
-      const staleKey = sub !== null && !hasServerKey(sub, publicKey)
-      if (staleKey) await sub.unsubscribe().catch(() => undefined)
-      // Nach dem Entfernen neu melden. Eine gemerkte Meldung stammt noch aus der Zeit mit dem alten Abo und hieße
-      // „eingeschaltet“, und der Server behielte das Abo bis zur nächsten Meldung.
-      const report = await reportPushState(userId, { force: force || staleKey })
-      setState(REPORT_STATE[report])
+      if (publicKey === null) return show('not-configured')
+      if (isIos() && !isStandalone()) return show('needs-install')
+      if (!pushSupported()) return show('unsupported')
+      reg.current = await registration()
+      // In der gebauten App lädt der Service Worker beim ersten Besuch noch. Über den Browser sagt das nichts.
+      if (!reg.current) return show(import.meta.env.PROD ? 'unknown' : 'unsupported')
+      if (permission() === 'denied') {
+        show('denied')
+        await reportPushState(userId)
+      } else {
+        // Abo mit einem alten Serverschlüssel vorher entfernen. Beim Einschalten darf vor subscribe() nichts warten,
+        // sonst verfällt auf iOS die Nutzeraktion (Apple: subscribe direkt im Event-Handler aufrufen).
+        const sub = await reg.current.pushManager.getSubscription()
+        const staleKey = sub !== null && !hasServerKey(sub, publicKey)
+        if (staleKey) await sub.unsubscribe().catch(() => undefined)
+        // Nach dem Entfernen neu melden. Eine gemerkte Meldung stammt noch aus der Zeit mit dem alten Abo und hieße
+        // „eingeschaltet“, und der Server behielte das Abo bis zur nächsten Meldung.
+        let report = await reportPushState(userId, { force: force || staleKey })
+        // Die gemerkte Meldung kennt noch ein Abo, der Browser hat es inzwischen verworfen (Mitteilungen aus- und wieder
+        // eingeschaltet), oder ein anderer Tab hat Push ausgeschaltet.
+        if (report === 'known' && !sub) report = await reportPushState(userId, { force: true })
+        show(REPORT_STATE[report])
+        // Der gemerkte Serverschlüssel ist überholt. Mit ihm entstünde beim Einschalten ein Abo, das nicht zum Server
+        // passt. Neu laden statt übernehmen, weil auch die gemerkte Meldung die ältere von beiden sein kann.
+        if (reportedKey !== undefined && reportedKey !== publicKey) {
+          void qc.invalidateQueries({ queryKey: SERVER_KEY })
+        }
+      }
+      // Bei der Meldung kann der Server ein Abo gelöscht oder eingetragen haben, die Zahl der Geräte steht im Konto.
+      // Nicht darauf warten: Ohne Verbindung endet das Laden erst, wenn das Gerät wieder online ist.
+      void qc.invalidateQueries({ queryKey: ME_KEY, exact: true })
     },
-    [publicKey, userId],
+    [publicKey, userId, qc],
   )
 
   useEffect(() => {
     void check()
   }, [check])
 
-  // Ließ sich der Status nicht prüfen, neu versuchen, sobald das Gerät wieder online ist oder die App nach vorn kommt.
+  // War der Service Worker bei der Prüfung noch nicht bereit, neu prüfen, sobald er es ist.
   useEffect(() => {
-    if (state !== 'unknown') return
+    if (state !== 'unknown' || reg.current) return
+    let active = true
+    void navigator.serviceWorker.ready.then(() => {
+      if (active) void check()
+    })
+    return () => {
+      active = false
+    }
+  }, [state, check])
+
+  // Neu prüfen, wenn die App nach vorn kommt oder das Gerät wieder online ist. Die Erlaubnis kann sich inzwischen in
+  // den Einstellungen geändert haben. Nicht während Ein- oder Ausschalten und nicht während der ersten Prüfung.
+  useEffect(() => {
+    if (busy || state === 'checking') return
     const again = () => {
       if (document.visibilityState === 'visible') void check()
     }
@@ -304,11 +388,13 @@ export function usePush(userId: string) {
       window.removeEventListener('online', again)
       document.removeEventListener('visibilitychange', again)
     }
-  }, [state, check])
+  }, [busy, state, check])
 
   const enable = () => {
     const registration = reg.current
     if (!registration || !publicKey) return
+    // Eine Prüfung, die noch läuft, kennt das neue Abo nicht und darf „eingeschaltet“ nicht überschreiben.
+    run.current++
     setBusy(true)
     setError(null)
     setNotAllowed(false)
@@ -316,11 +402,18 @@ export function usePush(userId: string) {
     registration.pushManager
       .subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) })
       .then(async (sub) => {
-        await put('/push/subscription', { subscription: sub.toJSON(), installationId: installationId() })
+        // Vor dem Eintragen festhalten, wer Push hier einschaltet. Eine Statusmeldung, die währenddessen läuft (z. B. in
+        // einem zweiten Tab), hielte das Abo sonst für ein fremdes und meldete es ab. Dasselbe geschähe später, wenn
+        // der Server das Abo speichert und nur seine Antwort verloren geht.
         writeStorage(PUSH_USER_KEY, userId)
-        lastReport = null
+        try {
+          await saveSubscription(sub)
+        } finally {
+          // Die gemerkte Meldung stammt aus der Zeit ohne dieses Abo.
+          lastReport = null
+        }
         setState('active')
-        await qc.invalidateQueries({ queryKey: ME_KEY })
+        void qc.invalidateQueries({ queryKey: ME_KEY, exact: true })
       })
       .catch((err: unknown) => {
         if (permission() === 'denied') setState('denied')
@@ -335,7 +428,6 @@ export function usePush(userId: string) {
     setError(null)
     disablePushOnDevice({ tellServer: true })
       .then(() => check(true))
-      .then(() => qc.invalidateQueries({ queryKey: ME_KEY }))
       .finally(() => setBusy(false))
   }
 

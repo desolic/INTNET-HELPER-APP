@@ -52,10 +52,14 @@ export async function endSession(app: FastifyInstance, request: FastifyRequest, 
   reply.clearCookie(SESSION_COOKIE, { path: '/' })
 }
 
-/** Lädt bei jeder Anfrage die Person zur Sitzung, falls ein gültiges Cookie vorliegt. */
+/**
+ * Lädt bei jeder Anfrage die Person zur Sitzung, falls ein gültiges Cookie vorliegt. Gehört in den /api-Bereich: Beim
+ * Verlängern trägt die Antwort das Sitzungs-Cookie. An einer statischen Datei, die auch gemeinsame Zwischenspeicher
+ * aufheben dürfen, könnte es sonst bei anderen Personen ankommen.
+ */
 export function registerSessionHook(app: FastifyInstance): void {
   app.decorateRequest('user', null)
-  app.addHook('onRequest', async (request) => {
+  app.addHook('onRequest', async (request, reply) => {
     const token = request.cookies[SESSION_COOKIE]
     if (!token) return
     const hash = sha256(token)
@@ -80,6 +84,8 @@ export function registerSessionHook(app: FastifyInstance): void {
         })
         .where('token_hash', '=', hash)
         .execute()
+      // Der Browser löscht das Cookie nach der Laufzeit, die beim Setzen galt. Deshalb mit verlängern.
+      reply.setCookie(SESSION_COOKIE, token, cookieOptions(app))
     }
     const leads = await app.db.selectFrom('area_lead').select('area_id').where('user_id', '=', row.id).execute()
     request.user = {
@@ -95,8 +101,8 @@ export function registerSessionHook(app: FastifyInstance): void {
 /**
  * Schlüssel der Anfragegrenze für Routen mit Anmeldung: je Konto statt je IP-Adresse. Sonst teilen sich alle Geräte
  * hinter derselben öffentlichen Adresse ein Kontingent, etwa viele Helfer im selben WLAN. Ohne Anmeldung zählt die
- * IP-Adresse. Die Person ist hier schon geladen: Der Sitzungs-Hook hängt an der Instanz, die Anfragegrenze an der
- * Route, und Fastify führt die Hooks der Instanz zuerst aus.
+ * IP-Adresse. Die Person ist hier schon geladen: Der Sitzungs-Hook hängt am /api-Bereich, die Anfragegrenze an der
+ * Route, und Fastify führt die Hooks des Bereichs zuerst aus.
  * Nicht für öffentliche Routen wie Anmeldung oder /push/ack: Dort bekäme man mit jedem neuen Konto ein neues Kontingent.
  */
 export function rateLimitKeyByUser(request: FastifyRequest): string {

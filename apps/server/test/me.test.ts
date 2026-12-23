@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { createArea, createFestival, createShift, hoursFromNow, registerUser, useTestApp } from './helpers.js'
+import {
+  createArea,
+  createFestival,
+  createShift,
+  hoursFromNow,
+  registerUser,
+  resetToken,
+  useTestApp,
+} from './helpers.js'
 import { addDevice } from './push-fake.js'
 
 const ctx = useTestApp()
@@ -70,6 +78,33 @@ describe('Profil', () => {
     expect(stillIn.statusCode).toBe(200)
     const other = await ctx.app.inject({ method: 'GET', url: '/api/me', headers: { cookie: otherCookie } })
     expect(other.statusCode).toBe(401)
+  })
+
+  it('entwertet beim Passwortwechsel offene Links zum Zurücksetzen, aber keine fremden', async () => {
+    const u = await registerUser(ctx.app)
+    const someoneElse = await registerUser(ctx.app)
+    for (const email of [u.email, someoneElse.email]) {
+      await ctx.app.inject({ method: 'POST', url: '/api/auth/password-reset/request', payload: { email } })
+    }
+    const change = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/me/password',
+      headers: { cookie: u.cookie },
+      payload: { currentPassword: u.body.password, newPassword: 'anderes-passwort-2' },
+    })
+    expect(change.statusCode).toBe(204)
+
+    const [mine, foreign] = ctx.mailer.sent.map((mail) => resetToken(mail.text))
+    const confirm = (token: string | undefined) =>
+      ctx.app.inject({
+        method: 'POST',
+        url: '/api/auth/password-reset/confirm',
+        payload: { token, password: 'passwort-von-fremden' },
+      })
+    const late = await confirm(mine)
+    expect(late.statusCode).toBe(400)
+    expect(late.json().error.code).toBe('invalid_token')
+    expect((await confirm(foreign)).statusCode).toBe(204)
   })
 
   it('löscht beim Passwortwechsel alle Push-Abos der Person, aber keine fremden', async () => {

@@ -148,10 +148,13 @@ async function recordResult(
   }
 
   const reason = result.reason ? `${status ?? '-'} ${result.reason}` : `${status ?? 'Netzwerk'}`
+  // Auch hier kann das Gerät schon bestätigt haben: Bei einer Zeitüberschreitung hat der Push-Dienst die Nachricht
+  // manchmal trotzdem angenommen.
   await db
     .updateTable('push_delivery')
     .set({ status: result.kind === 'gone' ? 'gone' : 'failed', http_status: status })
     .where('id', '=', deliveryId)
+    .where('status', '=', 'pending')
     .execute()
 
   if (result.kind === 'gone') {

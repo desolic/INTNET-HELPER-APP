@@ -48,17 +48,29 @@ function ProfileForm({ me }: { me: Me }) {
   const { t } = useTranslation()
   const update = useUpdateProfile()
   const toast = useToast()
-  const [form, setForm] = useState({
+  const saved = {
     displayName: me.displayName,
     phone: me.phone,
     tshirtSize: me.tshirtSize,
     birthYear: String(me.birthYear),
     experience: me.experience ?? '',
-  })
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value })
+  }
+  // Nur die hier geänderten Felder halten und senden. Alle anderen zeigen das Konto, wie es der Server zuletzt
+  // geliefert hat. Sonst schriebe das Formular einen alten Stand aus dem Offline-Speicher zurück.
+  const [draft, setDraft] = useState<Partial<typeof saved>>({})
+  const form = { ...saved, ...draft }
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) =>
+    setDraft({ ...draft, [k]: e.target.value })
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    update.mutate({ ...form, birthYear: Number(form.birthYear) }, { onSuccess: () => toast(t('common.saved')) })
+    const { birthYear, ...rest } = draft
+    update.mutate(birthYear === undefined ? rest : { ...rest, birthYear: Number(birthYear) }, {
+      onSuccess: () => {
+        // Wer während des Speicherns weitergetippt hat, behält seine Eingaben.
+        setDraft((current) => (current === draft ? {} : current))
+        toast(t('common.saved'))
+      },
+    })
   }
   return (
     <Card>
@@ -446,11 +458,20 @@ function PrivacyCard() {
   const toast = useToast()
   const [password, setPassword] = useState('')
   const [open, setOpen] = useState(false)
-  // Erst weiterleiten, wenn der Server das Abmelden bestätigt hat. Bei einem Fehler bleibt das Profil mit einer
-  // Meldung stehen. Über das Promise, damit die Weiterleitung nicht davon abhängt, ob diese Karte noch angezeigt wird.
+  // Erst weiterleiten, wenn der Server das Abmelden bzw. Löschen bestätigt hat. Bei einem Fehler bleibt das Profil mit
+  // einer Meldung stehen. Über das Promise, damit das Weitere nicht davon abhängt, ob diese Karte noch angezeigt wird.
   const doLogout = () => {
     logout.mutateAsync().then(
       () => navigate('/'),
+      () => undefined,
+    )
+  }
+  const doRemove = () => {
+    remove.mutateAsync(password).then(
+      () => {
+        toast(t('profile.deleted'))
+        navigate('/')
+      },
       () => undefined,
     )
   }
@@ -486,19 +507,7 @@ function PrivacyCard() {
             </Field>
             <ErrorMessage error={remove.error} />
             <div className="row">
-              <Button
-                variant="danger"
-                disabled={!password}
-                busy={remove.isPending}
-                onClick={() =>
-                  remove.mutate(password, {
-                    onSuccess: () => {
-                      toast(t('profile.deleted'))
-                      navigate('/')
-                    },
-                  })
-                }
-              >
+              <Button variant="danger" disabled={!password} busy={remove.isPending} onClick={doRemove}>
                 {t('profile.deleteConfirm')}
               </Button>
               <Button variant="ghost" onClick={() => setOpen(false)}>

@@ -21,6 +21,16 @@ function payload(notification: Record<string, unknown> = {}) {
   }
 }
 
+/** Push-Abo des Browsers, `name` unterscheidet das alte vom neuen. */
+function abo(name: string) {
+  const endpoint = `https://push.example/abo/${name}`
+  return {
+    endpoint,
+    options: { applicationServerKey: new Uint8Array(65).fill(4).buffer },
+    toJSON: () => ({ endpoint, keys: { p256dh: `p-${name}`, auth: `a-${name}` } }),
+  }
+}
+
 /** Reihenfolge von Anzeige und Empfangsbestätigung */
 let order: string[] = []
 const fetchMock = vi.fn<typeof fetch>()
@@ -36,10 +46,11 @@ function fakeServiceWorker() {
     navigate: vi.fn(async (_url: string) => client),
   }
   const clients = { matchAll: vi.fn(async () => [client]), openWindow: vi.fn(async (_url: string) => null) }
+  const pushManager = { subscribe: vi.fn(async (_options: PushSubscriptionOptionsInit) => abo('neu')) }
   const sw = {
     addEventListener: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler),
     location: { origin: ORIGIN },
-    registration: { showNotification },
+    registration: { showNotification, pushManager },
     clients,
   }
   registerPushHandlers(sw as unknown as ServiceWorkerGlobalScope)
@@ -56,7 +67,7 @@ function fakeServiceWorker() {
   }
   const push = (message: unknown) => dispatch('push', { data: { json: () => message } })
   const click = (data: unknown) => dispatch('notificationclick', { notification: { data, close: vi.fn() } })
-  return { showNotification, client, clients, dispatch, push, click }
+  return { showNotification, client, clients, pushManager, dispatch, push, click }
 }
 
 beforeEach(() => {
@@ -93,6 +104,15 @@ describe('push-Ereignis ohne Declarative Web Push', () => {
     expect(String(url)).toBe(`${ORIGIN}/api/push/ack`)
     expect(init).toMatchObject({ method: 'POST', credentials: 'omit', keepalive: true })
     expect(JSON.parse(String(init?.body))).toEqual({ id: ACK_ID })
+  })
+
+  it('schließt das Ereignis auch dann ohne Fehler ab, wenn die Bestätigung nicht rausgeht', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    const { showNotification, push } = fakeServiceWorker()
+
+    await expect(push(payload())).resolves.toBeUndefined()
+
+    expect(showNotification).toHaveBeenCalledTimes(1)
   })
 
   it('setzt renotify, wenn die Mitteilung ein tag trägt, damit sie eine ältere mit gleichem tag nicht still ersetzt', async () => {
@@ -167,6 +187,51 @@ describe('push-Ereignis mit Declarative Web Push', () => {
     const init = fetchMock.mock.calls[0]?.[1]
     expect(init).toMatchObject({ keepalive: true })
     expect(init?.signal).toBeUndefined()
+  })
+})
+
+describe('pushsubscriptionchange', () => {
+  /** Meldung an den Server. Sie braucht das Sitzungs-Cookie, sonst weiß er nicht, wessen Abo sich geändert hat. */
+  function expectRenewal() {
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0] ?? []
+    expect(String(url)).toBe(`${ORIGIN}/api/push/renew`)
+    expect(init).toMatchObject({ method: 'POST', credentials: 'same-origin' })
+    expect(JSON.parse(String(init?.body))).toEqual({
+      oldEndpoint: 'https://push.example/abo/alt',
+      subscription: { endpoint: 'https://push.example/abo/neu', keys: { p256dh: 'p-neu', auth: 'a-neu' } },
+    })
+  }
+
+  it('meldet dem Server altes und neues Abo, wenn der Browser beide nennt', async () => {
+    const { pushManager, dispatch } = fakeServiceWorker()
+
+    await dispatch('pushsubscriptionchange', { oldSubscription: abo('alt'), newSubscription: abo('neu') })
+
+    expectRenewal()
+    expect(pushManager.subscribe).not.toHaveBeenCalled()
+  })
+
+  it('abonniert mit dem bisherigen Serverschlüssel neu, wenn der Browser nur das alte Abo nennt', async () => {
+    const { pushManager, dispatch } = fakeServiceWorker()
+    const old = abo('alt')
+
+    await dispatch('pushsubscriptionchange', { oldSubscription: old, newSubscription: null })
+
+    expect(pushManager.subscribe).toHaveBeenCalledWith({
+      userVisibleOnly: true,
+      applicationServerKey: old.options.applicationServerKey,
+    })
+    expectRenewal()
+  })
+
+  it('tut nichts, wenn der Browser gar kein Abo nennt', async () => {
+    const { pushManager, dispatch } = fakeServiceWorker()
+
+    await dispatch('pushsubscriptionchange', { oldSubscription: null, newSubscription: null })
+
+    expect(pushManager.subscribe).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 

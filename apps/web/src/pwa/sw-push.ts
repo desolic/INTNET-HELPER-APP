@@ -70,8 +70,10 @@ export function registerPushHandlers(sw: ServiceWorkerGlobalScope): void {
     event.waitUntil(openApp(sw, safeInternalPath(data.url, sw.location.origin)))
   })
 
-  // Der Browser hat das Abo von sich aus erneuert. Safari auf iOS löst das Ereignis nicht aus. Dort meldet die App
-  // beim Start, ob das Abo noch stimmt (pwa/push.ts).
+  // Der Browser hat das Abo verworfen oder geändert. Firefox (ab 137) nennt dabei nur das alte Abo, der Service Worker
+  // abonniert dann neu. Chrome (ab 138) meldet nur eine wieder erteilte Erlaubnis und nennt kein Abo. Dort geschieht
+  // hier nichts, und Push bleibt aus, bis die Person es im Profil einschaltet. Safari auf iOS löst das Ereignis nicht
+  // aus. Dort meldet die App beim Start, ob das Abo noch stimmt (pwa/push.ts).
   sw.addEventListener('pushsubscriptionchange', (event) => {
     event.waitUntil(renewSubscription(sw, event))
   })

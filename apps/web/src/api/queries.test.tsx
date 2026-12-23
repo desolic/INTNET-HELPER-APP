@@ -1,11 +1,23 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, renderHook } from '@testing-library/react'
+import { del as deleteStored } from 'idb-keyval'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { currentPushEndpoint, disablePushOnDevice, reportPushState } from '../pwa/push'
-import { ApiRequestError, del, post } from './client'
-import { qk, useChangePassword, useDeleteAccount, useLogout } from './queries'
+import { ApiRequestError, del, get, patch, post } from './client'
+import {
+  OFFLINE_CACHE_KEY,
+  qk,
+  syncAccountAcrossTabs,
+  useChangePassword,
+  useDeleteAccount,
+  useLogin,
+  useLogout,
+  useMe,
+  useRegister,
+  useUpdateProfile,
+} from './queries'
 
 vi.mock('../pwa/push', () => ({
   currentPushEndpoint: vi.fn(),
@@ -14,21 +26,45 @@ vi.mock('../pwa/push', () => ({
 }))
 vi.mock('./client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./client')>()),
+  get: vi.fn(),
   post: vi.fn(),
+  patch: vi.fn(),
   del: vi.fn(),
 }))
+vi.mock('idb-keyval', () => ({ del: vi.fn() }))
 
 const ME = { id: '11111111-1111-4111-8111-111111111111', pushDeviceCount: 1 }
+const OTHER = { id: '22222222-2222-4222-8222-222222222222', pushDeviceCount: 0 }
 const ENDPOINT = 'https://push.example/abo/1'
 
 function setup() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   qc.setQueryData(qk.me, ME)
   qc.setQueryData(qk.myShifts, [{ id: 'a1' }])
+  qc.setQueryData(qk.qr, 'code-des-ersten-kontos')
+  qc.setQueryData(qk.shifts, [{ id: 1, myStatus: 'confirmed' }])
+  qc.setQueryData(qk.areas, [{ id: 1, contactInfo: 'nur für Angemeldete' }])
+  qc.setQueryData(qk.festival, { id: 1 })
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   )
   return { qc, wrapper }
+}
+
+/** Prüft, dass vom bisherigen Konto nichts übrig ist und Öffentliches erhalten bleibt. */
+function expectPersonalDataGone(qc: QueryClient) {
+  for (const key of [qk.myShifts, qk.qr, qk.shifts, qk.areas])
+    expect(qc.getQueryData(key), key.join('/')).toBeUndefined()
+  expect(qc.getQueryData(qk.festival)).toEqual({ id: 1 })
+}
+
+/** Antwort, die der Test von Hand auslöst */
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
 }
 
 /** Reihenfolge der Aufrufe über alle Mocks hinweg */
@@ -36,8 +72,11 @@ let calls: string[] = []
 
 beforeEach(() => {
   calls = []
+  vi.mocked(get).mockReset()
   vi.mocked(post).mockReset()
+  vi.mocked(patch).mockReset()
   vi.mocked(del).mockReset()
+  vi.mocked(deleteStored).mockReset().mockResolvedValue(undefined)
   vi.mocked(reportPushState).mockReset()
   vi.mocked(currentPushEndpoint).mockReset().mockResolvedValue(null)
   vi.mocked(disablePushOnDevice)
@@ -64,7 +103,7 @@ describe('useChangePassword', () => {
     expect(post).toHaveBeenCalledWith('/me/password', input)
     expect(reportPushState).toHaveBeenCalledWith(ME.id, { force: true })
     // Die Zahl der Geräte mit Push hat sich geändert, das Konto wird neu geladen.
-    await vi.waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.me }))
+    await vi.waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.me, exact: true }))
   })
 
   it('meldet nichts, wenn der Passwortwechsel scheitert', async () => {
@@ -97,7 +136,8 @@ describe('useLogout', () => {
     expect(post).toHaveBeenCalledWith('/auth/logout', { pushEndpoint: ENDPOINT })
     expect(disablePushOnDevice).toHaveBeenCalledWith({ tellServer: false, forgetDevice: true })
     expect(qc.getQueryData(qk.me)).toBeNull()
-    expect(qc.getQueryData(qk.myShifts)).toBeUndefined()
+    expectPersonalDataGone(qc)
+    expect(deleteStored).toHaveBeenCalledWith(OFFLINE_CACHE_KEY)
   })
 
   it('schickt ohne Push-Abo keinen Endpoint mit', async () => {
@@ -135,7 +175,8 @@ describe('useDeleteAccount', () => {
     expect(del).toHaveBeenCalledWith('/me', { password: 'e2e-passwort-123' })
     expect(disablePushOnDevice).toHaveBeenCalledWith({ tellServer: false, forgetDevice: true })
     expect(qc.getQueryData(qk.me)).toBeNull()
-    expect(qc.getQueryData(qk.myShifts)).toBeUndefined()
+    expectPersonalDataGone(qc)
+    expect(deleteStored).toHaveBeenCalledWith(OFFLINE_CACHE_KEY)
   })
 
   it('lässt Push und Speicher unberührt, wenn das Löschen scheitert', async () => {
@@ -147,5 +188,200 @@ describe('useDeleteAccount', () => {
 
     expect(disablePushOnDevice).not.toHaveBeenCalled()
     expect(qc.getQueryData(qk.me)).toEqual(ME)
+  })
+})
+
+describe('useLogin und useRegister', () => {
+  const logins = [
+    ['useLogin', useLogin, { email: 'b@example.org', password: 'e2e-passwort-123' }],
+    ['useRegister', useRegister, {}],
+  ] as const
+
+  it.each(logins)('%s übernimmt das neue Konto und entfernt alle Daten des bisherigen', async (_name, hook, input) => {
+    const { qc, wrapper } = setup()
+    vi.mocked(post).mockResolvedValue({ user: OTHER })
+    const { result } = renderHook(() => (hook as typeof useRegister)(), { wrapper })
+
+    await result.current.mutateAsync(input)
+
+    expect(qc.getQueryData(qk.me)).toEqual(OTHER)
+    expectPersonalDataGone(qc)
+    expect(deleteStored).toHaveBeenCalledWith(OFFLINE_CACHE_KEY)
+  })
+
+  it.each(logins)(
+    '%s meldet sofort den Push-Status, auch wenn dieselbe Person schon angemeldet schien',
+    async (_name, hook, input) => {
+      const { wrapper } = setup()
+      vi.mocked(post).mockResolvedValue({ user: ME })
+      const { result } = renderHook(() => (hook as typeof useRegister)(), { wrapper })
+
+      await result.current.mutateAsync(input)
+
+      expect(vi.mocked(reportPushState).mock.calls).toEqual([[ME.id, { force: true }]])
+    },
+  )
+
+  it('gelingt auch, wenn der Browser den Offline-Speicher nicht bereitstellt', async () => {
+    const { qc, wrapper } = setup()
+    vi.mocked(deleteStored).mockImplementation(() => {
+      throw new ReferenceError('indexedDB is not defined')
+    })
+    vi.mocked(post).mockResolvedValue({ user: OTHER })
+    const { result } = renderHook(() => useLogin(), { wrapper })
+
+    await result.current.mutateAsync({ email: 'b@example.org', password: 'e2e-passwort-123' })
+
+    expect(qc.getQueryData(qk.me)).toEqual(OTHER)
+    expectPersonalDataGone(qc)
+  })
+
+  it('lässt eine Abfrage des Kontos, die vor der Anmeldung begann, das neue Konto nicht überschreiben', async () => {
+    const { qc, wrapper } = setup()
+    const before = deferred<{ user: null }>()
+    vi.mocked(get).mockReturnValue(before.promise)
+    vi.mocked(post).mockResolvedValue({ user: OTHER })
+    const { result } = renderHook(() => ({ me: useMe({ alwaysFresh: true }), login: useLogin() }), { wrapper })
+    expect(get).toHaveBeenCalledWith('/auth/me')
+
+    await result.current.login.mutateAsync({ email: 'b@example.org', password: 'e2e-passwort-123' })
+    qc.setQueryData(qk.qr, 'code-des-neuen-kontos')
+    before.resolve({ user: null })
+    await new Promise((resolve) => setTimeout(resolve))
+
+    expect(qc.getQueryData(qk.me)).toEqual(OTHER)
+    expect(qc.getQueryData(qk.qr)).toBe('code-des-neuen-kontos')
+  })
+})
+
+describe('useMe', () => {
+  it.each([
+    ['die Sitzung beendet ist', null],
+    ['ein anderes Konto angemeldet ist', OTHER],
+  ])('entfernt die Daten des bisherigen Kontos, wenn laut Server %s', async (_name, user) => {
+    const { qc, wrapper } = setup()
+    vi.mocked(get).mockResolvedValue({ user })
+    renderHook(() => useMe({ alwaysFresh: true }), { wrapper })
+
+    await vi.waitFor(() => expect(qc.getQueryData(qk.me)).toEqual(user))
+    expectPersonalDataGone(qc)
+    expect(deleteStored).toHaveBeenCalledWith(OFFLINE_CACHE_KEY)
+  })
+
+  it('räumt ohne Sitzung auch Reste auf, zu denen kein Konto mehr gespeichert ist', async () => {
+    const { qc, wrapper } = setup()
+    qc.removeQueries({ queryKey: qk.me, exact: true })
+    vi.mocked(get).mockResolvedValue({ user: null })
+    renderHook(() => useMe(), { wrapper })
+
+    await vi.waitFor(() => expect(qc.getQueryData(qk.me)).toBeNull())
+    expect(qc.getQueryData(qk.qr)).toBeUndefined()
+    expect(qc.getQueryData(qk.myShifts)).toBeUndefined()
+  })
+
+  it.each([
+    ['dasselbe Konto angemeldet ist', () => Promise.resolve({ user: { ...ME, pushDeviceCount: 2 } })],
+    ['der Server nicht erreichbar ist', () => Promise.reject(new ApiRequestError(0, 'network'))],
+  ])('behält alles, wenn %s', async (_name, answer) => {
+    const { qc, wrapper } = setup()
+    vi.mocked(get).mockImplementation(answer)
+    const { result } = renderHook(() => useMe({ alwaysFresh: true }), { wrapper })
+
+    await vi.waitFor(() => expect(result.current.fetchStatus).toBe('idle'))
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(result.current.data?.id).toBe(ME.id)
+    expect(qc.getQueryData(qk.myShifts)).toEqual([{ id: 'a1' }])
+    expect(qc.getQueryData(qk.qr)).toBe('code-des-ersten-kontos')
+    expect(deleteStored).not.toHaveBeenCalled()
+  })
+})
+
+describe('syncAccountAcrossTabs', () => {
+  /** Verbindet alle Instanzen mit demselben Namen wie der Browser: Die sendende bekommt ihre Nachricht nicht selbst. */
+  class FakeChannel {
+    static all: FakeChannel[] = []
+    onmessage: (() => void) | null = null
+    constructor(readonly name: string) {
+      FakeChannel.all.push(this)
+    }
+    postMessage() {
+      for (const c of FakeChannel.all) if (c !== this && c.name === this.name) c.onmessage?.()
+    }
+  }
+
+  /** Zweiter Tab: zählt die Meldungen und kann selbst eine schicken. */
+  function secondTab() {
+    const channel = new FakeChannel(FakeChannel.all[0]?.name ?? '')
+    const received = vi.fn()
+    channel.onmessage = received
+    return { channel, received }
+  }
+
+  beforeEach(() => {
+    FakeChannel.all = []
+    vi.stubGlobal('BroadcastChannel', FakeChannel)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('meldet jeden Kontowechsel einmal an die anderen Tabs', async () => {
+    const { qc, wrapper } = setup()
+    syncAccountAcrossTabs(qc)
+    const { received } = secondTab()
+    vi.mocked(post).mockResolvedValue({ user: OTHER })
+    const { result } = renderHook(() => ({ login: useLogin(), logout: useLogout() }), { wrapper })
+
+    await result.current.login.mutateAsync({ email: 'b@example.org', password: 'e2e-passwort-123' })
+    expect(received).toHaveBeenCalledTimes(1)
+    await result.current.logout.mutateAsync()
+    expect(received).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['abmeldet', null],
+    ['mit einem anderen Konto anmeldet', OTHER],
+  ])(
+    'verwirft die Daten und lädt das Konto neu, wenn sich ein anderer Tab %s, ohne zurückzumelden',
+    async (_name, user) => {
+      const { qc, wrapper } = setup()
+      syncAccountAcrossTabs(qc)
+      const { channel, received } = secondTab()
+      const answer = deferred<{ user: typeof user }>()
+      vi.mocked(get).mockReturnValue(answer.promise)
+      const { result } = renderHook(() => useMe(), { wrapper })
+      expect(result.current.data).toEqual(ME)
+
+      channel.postMessage()
+
+      // Schon bevor der Server geantwortet hat, zeigt der Tab nichts mehr vom bisherigen Konto.
+      expectPersonalDataGone(qc)
+      await vi.waitFor(() => expect(result.current.data).toBeUndefined())
+      answer.resolve({ user })
+      await vi.waitFor(() => expect(result.current.data).toEqual(user))
+      expect(received).not.toHaveBeenCalled()
+    },
+  )
+
+  it('stört die App nicht, wenn der Browser keinen BroadcastChannel kennt', async () => {
+    vi.stubGlobal('BroadcastChannel', undefined)
+    const { qc } = setup()
+    expect(() => syncAccountAcrossTabs(qc)).not.toThrow()
+  })
+})
+
+describe('useUpdateProfile', () => {
+  it('lässt eine Abfrage des Kontos von vor dem Speichern den gespeicherten Stand nicht überschreiben', async () => {
+    const { qc, wrapper } = setup()
+    const before = deferred<{ user: typeof ME }>()
+    vi.mocked(get).mockReturnValue(before.promise)
+    vi.mocked(patch).mockResolvedValue({ user: { ...ME, phone: '+49 000 2' } })
+    const { result } = renderHook(() => ({ me: useMe({ alwaysFresh: true }), update: useUpdateProfile() }), { wrapper })
+
+    await result.current.update.mutateAsync({ phone: '+49 000 2' })
+    before.resolve({ user: { ...ME, phone: '+49 000 1' } as typeof ME })
+    await new Promise((resolve) => setTimeout(resolve))
+
+    expect(qc.getQueryData(qk.me)).toMatchObject({ phone: '+49 000 2' })
   })
 })

@@ -136,7 +136,8 @@ const routes: FastifyPluginAsync = async (app) => {
     return { known: Boolean(known), publicKey: publicKey() }
   })
 
-  // Der Browser hat das Abo von sich aus erneuert (pushsubscriptionchange, z. B. Chrome ab Version 138).
+  // Der Service Worker hat nach pushsubscriptionchange neu abonniert (Firefox ab 137). Chrome nennt bei diesem Ereignis
+  // kein altes Abo und kommt hier nicht an.
   app.post('/push/renew', perUser(20, '10 minutes'), async (request, reply) => {
     const user = requireUser(request)
     const input = parse(renewSchema, request.body)

@@ -5,7 +5,7 @@ DESOLIC-IT PROJECT 67Z782
 Helfer- und Festival-App für das Römersee Open Air: eine Eigenentwicklung als Progressive Web App (PWA) mit Schichten
 und Infos für Helfer, Steuerung für Bereichsleitungen und Orga sowie Programm und Infos für Besucher.
 
-Stand 21.12.2026: in Entwicklung. Schicht-Infos gehen per Web Push raus und zusätzlich per E-Mail, wenn Push nicht
+Stand 23.12.2026: in Entwicklung. Schicht-Infos gehen per Web Push raus und zusätzlich per E-Mail, wenn Push nicht
 ankommt (LH-F-50, LH-F-52). Auf echten Geräten ist Push noch nicht getestet.
 Für den Betrieb sind Docker und Caddy als Reverse Proxy geplant, die Dateien dafür gibt es noch nicht.
 
@@ -42,7 +42,8 @@ pnpm dev
   `pnpm dev`, `pnpm typecheck` und `pnpm test` einmal bauen. `pnpm dev` startet nur `apps/*`. Wer an
   `packages/shared` arbeitet, lässt zusätzlich `pnpm --filter @roa/shared dev` laufen.
 - Der Server liest `apps/server/.env` (`apps/server/src/env.ts`). Die Datenbank aus `DATABASE_URL` muss es schon
-  geben. `SESSION_SECRET` braucht mindestens 32 Zeichen. Ohne `SMTP_URL` schreibt der Server Mails nur ins Log.
+  geben. Ohne `SMTP_URL` schreibt der Server Mails nur ins Log. Mit `NODE_ENV=production` startet er ohne diese Angabe
+  nicht.
 - Web Push braucht VAPID-Schlüssel in `apps/server/.env` (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`). Erzeugen mit
   `pnpm --filter @roa/server exec web-push generate-vapid-keys`. Ohne Schlüssel gibt es kein Push, dann gehen alle
   Schicht-Infos per E-Mail raus. Weitere Einstellungen dazu stehen in `apps/server/.env.example`.
@@ -70,6 +71,8 @@ Die Server-Tests legen die Testdatenbank aus `TEST_DATABASE_URL` bei jedem Lauf 
 
 Die Tests in `apps/web/e2e` laufen mit Playwright in den Profilen „iPhone 13“ (WebKit) und „Pixel 7“ (Chromium).
 Ein drittes Profil „push“ (Chromium im neuen Headless-Modus) prüft den Push-Empfang im Service Worker.
+`account.spec.ts` läuft nur im Profil „Pixel 7“, weil der Server die Anmeldungen je Minute begrenzt. Aus demselben Grund
+zwischen zwei vollen Läufen etwa eine Minute warten.
 Sie brauchen die gebaute Web-App, Testdaten und einen laufenden Server, der die Web-App selbst ausliefert
 (`WEB_DIST_DIR`, `PUBLIC_URL`) und VAPID-Schlüssel hat. Basis-URL ist http://localhost:3000, änderbar über
 `E2E_BASE_URL` (`apps/web/playwright.config.ts`).
@@ -88,7 +91,7 @@ Die Emulation ersetzt keinen Test auf echten Geräten.
 ## Dokumentation
 
 - [Lastenheft](docs/lastenheft.md): was die App leisten soll (Entwurf, vom Verein noch zu bestätigen)
-- [Pflichtenheft](docs/pflichtenheft.md): wie die Anforderungen umgesetzt werden (Version 0.2 vom 21.12.2026 mit
+- [Pflichtenheft](docs/pflichtenheft.md): wie die Anforderungen umgesetzt werden (Version 0.2 vom 23.12.2026 mit
   der Entscheidung für die Eigenentwicklung als PWA, Architektur, Datenmodell und Stand je Anforderung)
 - [CI](docs/ci.md): Farben, Schrift und Logo von roemersee.de, ihre Umsetzung in der App und der Umgang mit Notch,
   Dynamic Island und Android-Aussparungen

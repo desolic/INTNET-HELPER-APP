@@ -11,7 +11,11 @@ export const NOTIFICATION_KINDS = [
 ] as const
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number]
 
-/** Angaben zur Schicht, wie sie beim Ereignis waren. Damit stimmt die Nachricht auch, wenn die Schicht gelöscht wurde. */
+/**
+ * Angaben zur Schicht, wie sie beim Ereignis waren. Damit lässt sich „ausgetragen“ oder „nicht bestätigt“ auch noch
+ * verschicken, wenn die Schicht gelöscht wurde. Erinnerung, Einteilung und Freigabe nehmen dagegen beim Zustellen den
+ * aktuellen Stand (currentData in service.ts).
+ */
 export interface ShiftSnapshot {
   assignmentId: string
   shiftId: number
@@ -28,7 +32,8 @@ export interface ShiftSnapshot {
  * Warum eine Benachrichtigung (auch) per E-Mail kommt (LH-F-52):
  * - always: Die Person will Schicht-Infos immer auch per E-Mail.
  * - urgent: Notfall-Einteilung, Push und E-Mail gehen zusammen raus.
- * - short_notice: Bis zum Ablauf der Benachrichtigung bleibt zu wenig Zeit, um auf die Bestätigung zu warten.
+ * - short_notice: Bis zum Schichtbeginn oder bis zum Ablauf der Benachrichtigung bleibt zu wenig Zeit, um auf die
+ *   Bestätigung zu warten.
  * - push_not_accepted: kein Push-Abo, oder kein Push-Dienst hat die Nachricht angenommen.
  * - push_unreliable: Die Geräte haben zuletzt mehrfach nicht bestätigt, oder der Push-Dienst hat die Frist gekürzt.
  * - no_ack: Push angenommen, aber bis zur Frist hat kein Gerät bestätigt.
@@ -106,7 +111,8 @@ function reasonText(kind: NotificationKind, reason: EmailReason): string {
     case 'urgent':
       return 'dringende Einteilungen immer auch per E-Mail kommen'
     case 'short_notice':
-      // Erinnerungen laufen mit dem Schichtbeginn ab, die übrigen Nachrichten erst mit dem Schichtende.
+      // Bei Erinnerungen geht es immer um den Schichtbeginn. Die übrigen Nachrichten gehen auch nach dem Beginn noch
+      // raus, dann zählt die Zeit bis zum Schichtende.
       return kind === 'shift_reminder'
         ? 'bis zum Schichtbeginn zu wenig Zeit bleibt, um auf die Empfangsbestätigung deines Geräts zu warten'
         : 'zu wenig Zeit bleibt, um auf die Empfangsbestätigung deines Geräts zu warten'

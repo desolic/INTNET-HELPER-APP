@@ -17,8 +17,8 @@ import {
   validateVapidConfig,
 } from '../src/lib/push.js'
 import { MAX_SUBSCRIPTIONS_PER_USER } from '../src/modules/push/service.js'
-import { registerUser, useTestApp } from './helpers.js'
-import { createFakePush } from './push-fake.js'
+import { hoursFromNow, registerUser, useTestApp } from './helpers.js'
+import { addDevice, createFakePush } from './push-fake.js'
 
 const vapid = { subject: 'mailto:helfer@example.org', ...generateVAPIDKeys() }
 const push = createFakePush()
@@ -76,6 +76,8 @@ describe('Erlaubte Push-Dienste (Schutz vor SSRF)', () => {
       'https://fcm.googleapis.com:8443/fcm/send/abc',
       'https://evil.example/#.push.apple.com',
       'https://evil.example/?x=.push.apple.com',
+      // Der Browser und Node lesen „\\“ hier wie „/“, der Rechner ist also evil.example.
+      'https://evil.example\\.push.apple.com/x',
       'https://user:pw@fcm.googleapis.com/fcm/send/abc',
       'https://fcm.googleapis.com.evil.example/x',
       'https://jmt17.google.com.evil.example/fcm/send/abc',
@@ -95,7 +97,7 @@ describe('Erlaubte Push-Dienste (Schutz vor SSRF)', () => {
   })
 
   it('übernimmt eine eigene Liste aus der Konfiguration', () => {
-    const base = { DATABASE_URL: 'postgres://x', SESSION_SECRET: 'x'.repeat(32) }
+    const base = { DATABASE_URL: 'postgres://x' }
     expect(loadConfig(base).PUSH_ENDPOINT_HOSTS).toEqual([...DEFAULT_PUSH_HOSTS])
     const own = loadConfig({ ...base, PUSH_ENDPOINT_HOSTS: ' Push.Example.org, .svc.example ' }).PUSH_ENDPOINT_HOSTS
     expect(own).toEqual(['push.example.org', '.svc.example'])
@@ -295,6 +297,23 @@ describe('Versand über web-push', () => {
     expect(await quick(target, { payload: '{}', ttl: 600, urgency: 'high' })).toMatchObject({ kind: 'accepted' })
   })
 
+  it('hält die Gesamtgrenze auch ohne eigene Angabe ein', async () => {
+    vi.useFakeTimers()
+    try {
+      const transport = createWebPushTransport(vapid, { send: vi.fn().mockReturnValue(new Promise(() => {})) })
+      const target = { endpoint: 'https://fcm.googleapis.com/fcm/send/x', p256dh: 'p', auth: 'a' }
+      const settled = vi.fn()
+      const work = transport(target, { payload: '{}', ttl: 600, urgency: 'high' }).then(settled)
+      await vi.advanceTimersByTimeAsync(PUSH_TOTAL_TIMEOUT_MS - 1)
+      expect(settled).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(settled).toHaveBeenCalledWith(expect.objectContaining({ kind: 'transient', status: null }))
+      await work
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('prüft die VAPID-Angaben beim Start', () => {
     expect(() => validateVapidConfig(vapid)).not.toThrow()
     expect(() => validateVapidConfig({ ...vapid, subject: 'helfer@example.org' })).toThrow(/mailto/)
@@ -307,6 +326,10 @@ describe('Versand über web-push', () => {
     expect(() => validateVapidConfig({ ...vapid, subject: 'mailto:helfer@localhost.example.org' })).not.toThrow()
     expect(() => validateVapidConfig({ ...vapid, subject: 'https://localhost.example.org' })).not.toThrow()
     expect(() => validateVapidConfig({ ...vapid, privateKey: 'kaputt' })).toThrow()
+    // Beide Schlüssel für sich gültig, aber aus verschiedenen Paaren.
+    const { publicKey, privateKey } = generateVAPIDKeys()
+    expect(() => validateVapidConfig({ ...vapid, publicKey })).toThrow(/gehören nicht zusammen/)
+    expect(() => validateVapidConfig({ ...vapid, privateKey })).toThrow(/gehören nicht zusammen/)
   })
 })
 
@@ -414,10 +437,44 @@ describe('Push-Abos der Geräte', () => {
     expect(rows[0]?.user_id).toBe(b.id)
   })
 
-  it(`begrenzt die Geräte je Person auf ${MAX_SUBSCRIPTIONS_PER_USER}`, async () => {
+  it(`begrenzt die Geräte je Person auf ${MAX_SUBSCRIPTIONS_PER_USER}: die ältesten fallen weg, fremde bleiben`, async () => {
+    const other = await registerUser(ctx.app)
+    const foreign = subscription()
+    await subscribe(other.cookie, foreign)
     const user = await registerUser(ctx.app)
-    for (let i = 0; i < MAX_SUBSCRIPTIONS_PER_USER + 2; i++) await subscribe(user.cookie)
-    expect(await subs()).toHaveLength(MAX_SUBSCRIPTIONS_PER_USER)
+    const mine = Array.from({ length: MAX_SUBSCRIPTIONS_PER_USER + 2 }, () => subscription())
+    for (const sub of mine) await subscribe(user.cookie, sub)
+    expect((await subs()).map((s) => s.endpoint)).toEqual([foreign, ...mine.slice(2)].map((s) => s.endpoint))
+  })
+
+  it('beginnt mit einem erneut gespeicherten Abo von vorn: neue Schlüssel, Zähler auf null', async () => {
+    const user = await registerUser(ctx.app)
+    const device = await addDevice(ctx.db, user.id, { consecutive_unacked: 3 })
+    await ctx.db
+      .updateTable('push_subscription')
+      .set({
+        failure_count: 4,
+        first_rejected_at: hoursFromNow(-30),
+        last_error: '403',
+        last_seen_at: hoursFromNow(-48),
+      })
+      .where('id', '=', device.id)
+      .execute()
+
+    const again = subscription(device.endpoint)
+    expect((await subscribe(user.cookie, again)).statusCode).toBe(204)
+    const rows = await subs()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      id: device.id,
+      p256dh: again.keys.p256dh,
+      auth: again.keys.auth,
+      failure_count: 0,
+      first_rejected_at: null,
+      consecutive_unacked: 0,
+      last_error: null,
+    })
+    expect(new Date(rows[0]?.last_seen_at ?? 0).getTime()).toBeGreaterThan(Date.now() - 60_000)
   })
 
   it('verarbeitet die Statusmeldung der App', async () => {
@@ -474,6 +531,26 @@ describe('Push-Abos der Geräte', () => {
     expect(rows.map((r) => [r.endpoint, r.user_id])).toEqual([[elsewhere.endpoint, a.id]])
   })
 
+  it('löscht bei der Statusmeldung nur Abos des eigenen Kontos, auch bei fremder Kennung der App-Installation', async () => {
+    const a = await registerUser(ctx.app)
+    const b = await registerUser(ctx.app)
+    const install = installationId()
+    const mine = subscription()
+    await subscribe(a.cookie, mine, install)
+
+    // B nennt die Kennung von A, einmal ohne Abo und einmal mit einem anderen.
+    for (const endpoint of [null, subscription().endpoint]) {
+      const res = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/push/state',
+        headers: { cookie: b.cookie },
+        payload: { installationId: install, endpoint, permission: 'granted' },
+      })
+      expect(res.json()).toEqual({ known: false, publicKey: vapid.publicKey })
+      expect((await subs()).map((r) => [r.endpoint, r.user_id])).toEqual([[mine.endpoint, a.id]])
+    }
+  })
+
   it('meldet ein Gerät ab, aber nur das eigene', async () => {
     const a = await registerUser(ctx.app)
     const b = await registerUser(ctx.app)
@@ -521,11 +598,57 @@ describe('Push-Abos der Geräte', () => {
     expect(unknown.statusCode).toBe(404)
   })
 
+  it('erneuert kein fremdes Abo und keines auf einen nicht erlaubten Dienst', async () => {
+    const a = await registerUser(ctx.app)
+    const b = await registerUser(ctx.app)
+    const old = subscription()
+    await subscribe(a.cookie, old)
+    const renew = (cookie: string, next: ReturnType<typeof subscription>) =>
+      ctx.app.inject({
+        method: 'POST',
+        url: '/api/push/renew',
+        headers: { cookie },
+        payload: { oldEndpoint: old.endpoint, subscription: next },
+      })
+
+    expect((await renew(b.cookie, subscription())).statusCode).toBe(404)
+    const internal = await renew(a.cookie, subscription('https://127.0.0.1/intern'))
+    expect(internal.statusCode).toBe(400)
+    expect(internal.json().error.code).toBe('push_endpoint_not_allowed')
+    expect((await subs()).map((r) => [r.endpoint, r.user_id])).toEqual([[old.endpoint, a.id]])
+  })
+
   it('antwortet auf Bestätigungen immer gleich', async () => {
     for (const payload of [{ id: crypto.randomUUID() }, { id: 'kein-token' }, {}]) {
       const res = await ctx.app.inject({ method: 'POST', url: '/api/push/ack', payload })
       expect(res.statusCode).toBe(204)
     }
+  })
+})
+
+describe('Eigene Liste erlaubter Push-Dienste', () => {
+  const own = useTestApp({
+    pushTransport: push.transport,
+    env: {
+      VAPID_PUBLIC_KEY: vapid.publicKey,
+      VAPID_PRIVATE_KEY: vapid.privateKey,
+      PUSH_ENDPOINT_HOSTS: 'push.example.org',
+    },
+  })
+
+  it('gilt beim Speichern eines Abos statt der Standardliste', async () => {
+    const user = await registerUser(own.app)
+    const put = async (endpoint: string) =>
+      (
+        await own.app.inject({
+          method: 'PUT',
+          url: '/api/push/subscription',
+          headers: { cookie: user.cookie },
+          payload: { subscription: subscription(endpoint), installationId: installationId() },
+        })
+      ).statusCode
+    expect(await put('https://push.example.org/x')).toBe(204)
+    expect(await put('https://fcm.googleapis.com/fcm/send/x')).toBe(400)
   })
 })
 
