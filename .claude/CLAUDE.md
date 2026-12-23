@@ -1,33 +1,32 @@
 # Projekt: Helfer-App für das Römersee Open Air
 
-## Arbeitsregeln (Stand 22.12.2026)
+## Arbeitsregeln (Stand 23.12.2026)
 
-Gilt für jede Änderung in diesem Repo. Der Block steht wortgleich in allen Repos,
-die ihn tragen, und wird nur zentral geändert.
+Gilt für jede Änderung in diesem Repo. Der Block steht wortgleich in allen Repos
+und wird nur zentral geändert.
 
 - Autor und Committer: Desolic Digital Media
   <29438240+desolic-it@users.noreply.github.com>, im Klon gesetzt mit
   `git config user.name` und `git config user.email`. Commits unsigniert
   (`git config commit.gpgsign false`), Zeitzone Europe/Berlin.
 - Commit-Nachricht: Betreff und Text auf Deutsch, keine weiteren Zeilen.
-- Branches: `intnet/<thema>` mit sprechendem Thema. Ein vom Inhaber oder im
-  Auftrag genannter Branch geht vor. Nie selbst mergen. Kein erzwungener Push,
-  außer der Inhaber gibt ihn frei oder ein Auftrag schreibt ihn vor.
+- Branches: `intnet/<thema>` mit sprechendem Thema, ohne Zufallsteil. Ein vom
+  Inhaber oder im Auftrag genannter Branch geht vor. Nie selbst mergen. Kein
+  erzwungener Push, außer der Inhaber gibt ihn frei oder ein Auftrag schreibt
+  ihn vor. Auf main/master nur pushen, wenn der Inhaber es für das Repo freigibt.
 - PR-Texte: Änderung, Belege, Prüfergebnis, sonst nichts. Gibt ein Auftrag den
   PR-Text vor, gilt der Auftrag.
-- Commits, PR-Texte, Code und Doku enthalten nur Projektbezogenes, keine
-  absoluten Pfade außerhalb des Repos.
 - Pull Requests werden als Entwurf angelegt. PR-Text-Änderungen, Kommentare,
   Reviews, Releases und Tags nur auf Ansage des Inhabers.
-- Websites mit `.deploy/sitemap-datum.py`: nach einem Commit, der HTML-Seiten
-  unter `.quelle/` ändert, und vor dem Push laufen lassen. Es setzt `lastmod`
-  der geänderten Seiten aus der Autorzeit und braucht die ganze Geschichte:
-  meldet `git rev-parse --is-shallow-repository` true, vorher
-  `git fetch --unshallow origin`; bleibt der Klon flach, das Skript weglassen
-  und das melden. Dann erst mit `--probe`: stellt es fast alle Einträge auf
-  denselben Tag, nicht schreiben und melden. Ändert es `sitemap.xml`:
-  `git add sitemap.xml`, dann `git commit --amend --no-edit` in denselben
-  Commit; ist der schon gepusht oder nicht der eigene, ein eigener Commit.
+- Commits, PR-Texte, Code und Doku enthalten nur Projektbezogenes, keine
+  absoluten Pfade außerhalb des Repos.
+- Projektdoku ist die Datei mit diesem Block (Websites: `.quelle/CLAUDE.md`).
+  Dorthin kommt, was neben dem Code anfällt: Beschreibung, Fakten,
+  Entscheidungen, Offenes, Changelog. Jede Änderung am Repo bringt ihren
+  Eintrag im selben Commit mit. Fakten nur belegt, mit Quelle und Prüfdatum;
+  Unbelegtes als unbelegt kennzeichnen.
+- Nicht in die Doku: Zugangsdaten, personenbezogene Daten, interne Adressen,
+  offene Sicherheitslücken. In öffentlichen Repos auch nichts aus privaten Repos.
 - Vor jedem Push: `git fetch origin '+refs/heads/*:refs/remotes/origin/*'`,
   dann zeigt `git log --format='%an <%ae> %ad | %cn <%ce> %cd' HEAD --not --remotes`
   nur Name und Adresse oben und +0100/+0200, und keine dieser Commits trägt eine
@@ -345,3 +344,30 @@ pnpm-Monorepo (Node ab 22 laut `package.json`, `.nvmrc` nennt 26): `apps/server`
   - Engelsystem-Quellcode, Tag v3.7.1 (Gutscheine, Goodies, E-Mails, API)
   - https://www.ordio.com/preise
   - https://eur-lex.europa.eu/legal-content/DE/TXT/HTML/?uri=CELEX:32016R0679 (DSGVO)
+
+## Changelog
+
+Neueste zuerst. Jede Änderung am Repo bringt ihren Eintrag im selben Commit mit. Die Commit-Kennung eines Eintrags
+wird mit der nächsten Änderung nachgetragen, weil sie vor dem Commit nicht feststeht.
+
+- **23.12.2026** Arbeitsregeln auf den Stand vom 23.12.2026 gebracht: Diese Datei ist die Projektdoku, jede Änderung
+  trägt sich hier ein. Changelog rückwirkend ab dem 03.12.2026 angelegt.
+- **23.12.2026** `3429bcc` Arbeitsregeln auf den Stand vom 22.12.2026 gebracht.
+- **23.12.2026** `1f900e4` Regel: Pull Requests werden immer als Entwurf angelegt.
+- **23.12.2026** `637efdb` Pflichtenheft 0.2 mit der Entscheidung vom 10.12.2026, Architektur, Datenmodell,
+  Benachrichtigungen, Sicherheit und dem Stand je Anforderung.
+- **23.12.2026** `eec1a98` Lastenheft 0.2 (Höchstdauer je Schicht LH-F-17, E-Mail als Ersatz für Push LH-F-52),
+  `docs/ci.md` neu, README mit Einrichtung und Prüfungen, Arbeitsregeln in `.claude/CLAUDE.md`.
+- **23.12.2026** `10d5256` App-Grundgerüst: Server, Web-App und gemeinsame Schemas mit Registrierung, Anmeldung,
+  Schichtplan, „Meine Schichten“, Profil, QR-Code und Benachrichtigungen per Web Push und E-Mail.
+  31 Befunde einer ersten Prüfung der Benachrichtigungen sind eingearbeitet.
+- **05.12.2026** `61f19d7` Pull Request #1 (Projektgrundlagen) nach `main` übernommen.
+- **05.12.2026** `3866587` Regel zur Commit-Identität, Hinweise zur Neuanlage des Repos.
+- **05.12.2026** `88ca15c` Repo neu angelegt, `README.md`.
+- **04.12.2026** `eb78a4d` Engelsystem-Test: iCal-Feed nachgeprüft, das Testskript ruft den Feed ab.
+- **04.12.2026** `3a58f96` Lastenheft: Oberfläche auf Deutsch (LH-NF-07) und Gutscheine nach geleisteten Stunden
+  (LH-F-41) entschieden. Regeln zu Pull Requests und Signatur.
+- **03.12.2026** `fd8c240` Regel zu Commit-Nachrichten: keine zusätzlichen Zeilen.
+- **03.12.2026** `d8fb789` Lastenheft 0.1 und Gerüst des Pflichtenhefts.
+- **03.12.2026** `e93b3b1` Projektnotizen, Recherche zum Ist-Zustand (`docs/recherche-ist-zustand.md`) und
+  Handy-Test des Engelsystems (`docs/engelsystem-test`, `tools/engelsystem-test`).
