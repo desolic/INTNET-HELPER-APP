@@ -1,0 +1,24 @@
+{
+  "name": "roemersee-helfer-app",
+  "private": true,
+  "description": "Helfer- und Festival-App für das Römersee Open Air",
+  "license": "UNLICENSED",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter ./apps/* dev",
+    "build": "pnpm --filter @roa/shared build && pnpm --filter @roa/server build && pnpm --filter @roa/web build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "db:migrate": "pnpm --filter @roa/server db:migrate",
+    "db:seed": "pnpm --filter @roa/server db:seed"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "typescript": "7.0.2"
+  }
+}
