@@ -1,8 +1,9 @@
+// @vitest-environment jsdom
 import { QueryObserver } from '@tanstack/react-query'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiRequestError } from './client'
 import { qk } from './queries'
-import { createQueryClient } from './query-client'
+import { createQueryClient, refetchAfterOfflineStart } from './query-client'
 
 const UNAUTHORIZED = new ApiRequestError(401, 'unauthorized')
 
@@ -54,5 +55,59 @@ describe('createQueryClient', () => {
     await failingMutation(qc, new ApiRequestError(401, 'invalid_credentials'))
     await settle()
     expect(loadMe).not.toHaveBeenCalled()
+  })
+})
+
+describe('refetchAfterOfflineStart', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  /** Startet die App mit einem gespeicherten Programm auf dem Bildschirm. `stop` beendet sie. */
+  function start(online: boolean) {
+    const connection = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+    const qc = createQueryClient()
+    refetchAfterOfflineStart(qc)
+    qc.mount()
+    const load = vi.fn(async () => 'neu')
+    qc.setQueryData(['programm'], 'gespeichert')
+    const observer = new QueryObserver(qc, { queryKey: ['programm'], queryFn: load, refetchOnMount: false })
+    const unsubscribe = observer.subscribe(() => undefined)
+    return {
+      qc,
+      load,
+      connect: async (value: boolean) => {
+        connection.mockReturnValue(value)
+        window.dispatchEvent(new Event(value ? 'online' : 'offline'))
+        await settle()
+      },
+      stop: () => {
+        unsubscribe()
+        qc.unmount()
+      },
+    }
+  }
+
+  it('lädt nach einem Start ohne Verbindung nach, sobald das Gerät online ist, und danach je Wechsel einmal', async () => {
+    const { qc, load, connect, stop } = start(false)
+    await settle()
+    expect(load).not.toHaveBeenCalled()
+
+    await connect(true)
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(qc.getQueryData(['programm'])).toBe('neu')
+
+    await connect(false)
+    await connect(true)
+    expect(load).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
+  it('lädt nach einem Start mit Verbindung nichts doppelt', async () => {
+    const { load, connect, stop } = start(true)
+    await connect(true)
+    expect(load).not.toHaveBeenCalled()
+    await connect(false)
+    await connect(true)
+    expect(load).toHaveBeenCalledTimes(1)
+    stop()
   })
 })

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQr, useRotateQr } from '../../api/queries'
 import { useToast } from '../../components/Toast'
-import { Alert, Button, Card, ErrorMessage, Loading, Page } from '../../components/ui'
+import { Button, Card, ErrorMessage, NotLoaded, Page } from '../../components/ui'
 
 /** Persönlicher QR-Code (LH-F-30, LH-F-40). Bleibt im Offline-Speicher, damit er ohne Empfang angezeigt wird. */
 export function QrPage() {
@@ -20,13 +20,10 @@ export function QrPage() {
       .catch(() => setSvg(null))
   }, [qr.data])
 
-  if (qr.isPending && !qr.data) return <Loading />
-
   return (
     <Page title={t('qr.title')}>
       <p>{t('qr.intro')}</p>
-      {!qr.data &&
-        (qr.isError ? <ErrorMessage error={qr.error} /> : <Alert kind="warning">{t('qr.unavailable')}</Alert>)}
+      {!qr.data && <NotLoaded query={qr} />}
       {svg && (
         <div className="qr-box">
           {/* Als Bild statt als eingefügtes HTML: Das SVG kommt zwar aus der eigenen Bibliothek, so bleibt aber kein Einfallstor. */}

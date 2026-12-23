@@ -70,10 +70,16 @@ const fields = z.object({
 
 // Ohne SMTP_URL landen Mails nur im Protokoll und gelten trotzdem als verschickt (lib/mailer.ts). Im Betrieb fiele das
 // erst auf, wenn Schicht-Infos fehlen.
-const schema = fields.refine((c) => c.NODE_ENV !== 'production' || c.SMTP_URL !== '', {
-  path: ['SMTP_URL'],
-  message: 'fehlt. Bei NODE_ENV=production ist die Angabe Pflicht, sonst verschickt der Server keine E-Mails.',
-})
+const schema = fields
+  .refine((c) => c.NODE_ENV !== 'production' || c.SMTP_URL !== '', {
+    path: ['SMTP_URL'],
+    message: 'fehlt. Bei NODE_ENV=production ist die Angabe Pflicht, sonst verschickt der Server keine E-Mails.',
+  })
+  // Mit nur einem der beiden Schlüssel liefe der Server ohne Push, und niemand bemerkte es.
+  .refine((c) => (c.VAPID_PUBLIC_KEY === '') === (c.VAPID_PRIVATE_KEY === ''), {
+    path: ['VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY'],
+    message: 'Es ist nur einer der beiden Schlüssel gesetzt. Web Push braucht beide, ohne Push bleiben beide leer.',
+  })
 
 export type Config = z.infer<typeof schema>
 

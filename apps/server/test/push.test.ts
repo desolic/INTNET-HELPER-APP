@@ -1,8 +1,10 @@
 import { createECDH, randomBytes } from 'node:crypto'
+import { PassThrough } from 'node:stream'
 import { decrypt } from 'http_ece'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { generateRequestDetails, generateVAPIDKeys } from 'web-push'
 import { loadConfig } from '../src/config.js'
+import { holdSession } from '../src/lib/auth.js'
 import {
   buildPushPayload,
   classifyPushStatus,
@@ -17,7 +19,7 @@ import {
   validateVapidConfig,
 } from '../src/lib/push.js'
 import { MAX_SUBSCRIPTIONS_PER_USER } from '../src/modules/push/service.js'
-import { hoursFromNow, registerUser, useTestApp } from './helpers.js'
+import { hoursFromNow, registerUser, sessionCookie, useTestApp, waitForLocks } from './helpers.js'
 import { addDevice, createFakePush } from './push-fake.js'
 
 const vapid = { subject: 'mailto:helfer@example.org', ...generateVAPIDKeys() }
@@ -475,6 +477,111 @@ describe('Push-Abos der Geräte', () => {
       last_error: null,
     })
     expect(new Date(rows[0]?.last_seen_at ?? 0).getTime()).toBeGreaterThan(Date.now() - 60_000)
+  })
+
+  it('nimmt ein Abo, das der Push-Dienst als erloschen gemeldet hat, nicht wieder an', async () => {
+    const user = await registerUser(ctx.app)
+    const sub = subscription()
+    expect((await subscribe(user.cookie, sub)).statusCode).toBe(204)
+    push.respond({ kind: 'gone', status: 410, reason: 'Unregistered' })
+    const test = () =>
+      ctx.app.inject({ method: 'POST', url: '/api/me/notifications/test', headers: { cookie: user.cookie } })
+    expect((await test()).json()).toMatchObject({ push: 'no_subscription', email: 'sent' })
+    expect(await subs()).toEqual([])
+
+    // Der Browser gibt das erloschene Abo weiter aus, die App meldet es erneut.
+    const again = await subscribe(user.cookie, sub)
+    expect(again.statusCode).toBe(409)
+    expect(again.json().error.code).toBe('push_endpoint_gone')
+    expect(await subs()).toEqual([])
+    // Nach dem Aus- und Einschalten hat das Gerät ein neues Abo. Zählen muss es auch, falls die Adresse dieselbe ist.
+    expect((await subscribe(user.cookie, subscription(sub.endpoint))).statusCode).toBe(204)
+    expect((await subscribe(user.cookie, subscription())).statusCode).toBe(204)
+  })
+
+  it.each([
+    ['sich abmeldet', 'logout'],
+    ['ihr Passwort auf einem anderen Gerät ändert', 'password'],
+    ['ihr Konto löscht', 'delete'],
+  ])('trägt kein Abo mehr ein, wenn die Person %s, während die Anfrage noch läuft', async (_name, action) => {
+    const user = await registerUser(ctx.app)
+    const { email, password } = user.body
+    const login = await ctx.app.inject({ method: 'POST', url: '/api/auth/login', payload: { email, password } })
+    const other = sessionCookie(login)
+    // Die Kopfzeilen sind da und die Sitzung ist erkannt, der Body fehlt noch.
+    const body = new PassThrough()
+    const pending = ctx.app.inject({
+      method: 'PUT',
+      url: '/api/push/subscription',
+      headers: { cookie: user.cookie, 'content-type': 'application/json' },
+      payload: body,
+    })
+    // inject() schickt die Anfrage erst, wenn jemand auf die Antwort wartet.
+    const status = pending.then((res) => res.statusCode)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    const requests = {
+      logout: { method: 'POST', url: '/api/auth/logout', headers: { cookie: user.cookie } },
+      password: {
+        method: 'POST',
+        url: '/api/me/password',
+        headers: { cookie: other },
+        payload: { currentPassword: password, newPassword: 'ganz-neues-passwort' },
+      },
+      delete: { method: 'DELETE', url: '/api/me', headers: { cookie: other }, payload: { password } },
+    } as const
+    expect((await ctx.app.inject(requests[action as keyof typeof requests])).statusCode).toBe(204)
+    body.end(JSON.stringify({ subscription: subscription(), installationId: installationId() }))
+
+    expect(await status).toBe(401)
+    expect(await subs()).toEqual([])
+  })
+
+  it.each([
+    ['Abmelden', 'POST', '/api/auth/logout'],
+    ['Löschen des Kontos', 'DELETE', '/api/me'],
+  ] as const)(
+    'entfernt beim %s auch ein Abo, das gerade eingetragen wird, ohne Verklemmung',
+    async (_name, method, url) => {
+      const user = await registerUser(ctx.app)
+      const sub = subscription()
+      // Das Eintragen hält Konto und Sitzung fest, die andere Anfrage trifft mitten hinein.
+      let ending: Promise<{ statusCode: number }> | undefined
+      await ctx.db.transaction().execute(async (trx) => {
+        await holdSession(trx, {
+          user: { id: user.id },
+          cookies: Object.fromEntries([user.cookie.split('=')]),
+        } as never)
+        const payload = method === 'POST' ? { pushEndpoint: sub.endpoint } : { password: user.body.password }
+        ending = ctx.app.inject({ method, url, headers: { cookie: user.cookie }, payload }).then((res) => res)
+        await waitForLocks(ctx.db)
+        await trx
+          .insertInto('push_subscription')
+          .values({
+            user_id: user.id,
+            endpoint: sub.endpoint,
+            p256dh: 'p',
+            auth: 'a',
+            installation_id: installationId(),
+          })
+          .execute()
+      })
+      expect((await ending)?.statusCode).toBe(204)
+      expect(await subs()).toEqual([])
+    },
+  )
+
+  it('wartet beim Eintragen auf einen Passwortwechsel, ohne dass sich beide sperren', async () => {
+    const user = await registerUser(ctx.app)
+    let saving: Promise<{ statusCode: number }> | undefined
+    // Dieselbe Reihenfolge wie beim Passwortwechsel: erst das Konto, dann die Sitzungen.
+    await ctx.db.transaction().execute(async (trx) => {
+      await trx.updateTable('app_user').set({ password_hash: 'neu' }).where('id', '=', user.id).execute()
+      saving = subscribe(user.cookie).then((res) => res)
+      await waitForLocks(ctx.db)
+      await trx.deleteFrom('user_session').where('user_id', '=', user.id).execute()
+    })
+    expect((await saving)?.statusCode).toBe(401)
+    expect(await subs()).toEqual([])
   })
 
   it('verarbeitet die Statusmeldung der App', async () => {

@@ -51,6 +51,7 @@ export const ERROR_CODES = [
   'conflict',
   'rate_limited',
   'push_endpoint_not_allowed',
+  'push_endpoint_gone',
   'push_not_configured',
   'invalid_credentials',
   'email_taken',

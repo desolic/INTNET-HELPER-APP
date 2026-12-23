@@ -274,13 +274,29 @@ describe('usePush: Prüfung im Profil', () => {
     // Meldung vom App-Start: Der Server kennt das Abo mit dem alten Schlüssel noch.
     post.mockResolvedValueOnce({ known: true })
     await push.reportPushState(USER_A)
-    post.mockResolvedValue({ known: false, publicKey: SERVER_KEY })
+    post.mockResolvedValue({ known: true, publicKey: SERVER_KEY })
 
     const { result } = renderHook(() => push.usePush(USER_A), { wrapper: hookWrapper() })
 
     await waitFor(() => expect(result.current.state).toBe('inactive'))
     expect(subscription.unsubscribe).toHaveBeenCalledTimes(1)
-    expect(post).toHaveBeenLastCalledWith('/push/state', expect.objectContaining({ endpoint: null }))
+    expect(post).toHaveBeenLastCalledWith('/push/unsubscribe', { endpoint: ENDPOINT })
+  })
+
+  it('behält ein Abo mit dem neuen Serverschlüssel, wenn nur dieser Tab noch den alten gemerkt hat', async () => {
+    // Ein anderer Tab hat Push nach dem Schlüsselwechsel neu eingeschaltet.
+    const { subscription } = fakeBrowser({ subscription: true })
+    localStorage.setItem(PUSH_USER_KEY, USER_A)
+    const { push, get, post } = await load()
+    get.mockResolvedValueOnce({ publicKey: base64url(keyBytes(2)) }).mockResolvedValue({ publicKey: SERVER_KEY })
+    post.mockResolvedValue({ known: true, publicKey: SERVER_KEY })
+
+    const { result } = renderHook(() => push.usePush(USER_A), { wrapper: hookWrapper() })
+
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(result.current.state).toBe('active'))
+    expect(subscription.unsubscribe).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalledWith('/push/unsubscribe', expect.anything())
   })
 
   it('zeigt „eingeschaltet“, wenn der Server das Abo mit dem aktuellen Schlüssel kennt', async () => {
@@ -357,21 +373,27 @@ describe('reportPushState: gescheiterte Meldung', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
-  it('meldet das Abo im Browser ab, wenn der Server das Wiedereintragen endgültig ablehnt', async () => {
-    const { subscription } = fakeBrowser({ subscription: true })
-    localStorage.setItem(PUSH_USER_KEY, USER_A)
-    const { push, post, put, ApiRequestError } = await load()
-    post.mockResolvedValue({ known: false, publicKey: SERVER_KEY })
-    put.mockRejectedValue(new ApiRequestError(400, 'push_endpoint_not_allowed'))
+  it.each([
+    [400, 'push_endpoint_not_allowed'],
+    [409, 'push_endpoint_gone'],
+  ])(
+    'meldet das Abo im Browser ab, wenn der Server das Wiedereintragen endgültig ablehnt (%i %s)',
+    async (status, code) => {
+      const { subscription } = fakeBrowser({ subscription: true })
+      localStorage.setItem(PUSH_USER_KEY, USER_A)
+      const { push, post, put, ApiRequestError } = await load()
+      post.mockResolvedValue({ known: false, publicKey: SERVER_KEY })
+      put.mockRejectedValue(new ApiRequestError(status, code))
 
-    expect(await push.reportPushState(USER_A)).toBe('absent')
-    expect(subscription.unsubscribe).toHaveBeenCalledTimes(1)
-    expect(localStorage.getItem(PUSH_USER_KEY)).toBeNull()
+      expect(await push.reportPushState(USER_A)).toBe('absent')
+      expect(subscription.unsubscribe).toHaveBeenCalledTimes(1)
+      expect(localStorage.getItem(PUSH_USER_KEY)).toBeNull()
 
-    // Der nächste Anlass versucht es nicht noch einmal.
-    expect(await push.reportPushState(USER_A)).toBe('absent')
-    expect(put).toHaveBeenCalledTimes(1)
-  })
+      // Der nächste Anlass versucht es nicht noch einmal, auch wenn er den Server neu fragt.
+      expect(await push.reportPushState(USER_A, { force: true })).toBe('absent')
+      expect(put).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it.each([0, 401, 429, 500])(
     'behält das Abo, wenn das Wiedereintragen aus einem anderen Grund scheitert (%i)',
@@ -671,8 +693,84 @@ describe('usePush: Einschalten', () => {
     act(() => result.current.enable())
     await waitFor(() => expect(result.current.state).toBe('active'))
 
+    post.mockResolvedValue({ known: true, publicKey: SERVER_KEY })
     await act(async () => {
       answer.resolve({ known: false, publicKey: SERVER_KEY })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+
+    expect(result.current.state).toBe('active')
+    // Die Meldung „kein Abo“ kann nach dem Einschalten beim Server angekommen sein und das neue Abo gelöscht haben.
+    // Deshalb meldet die Prüfung noch einmal, jetzt mit dem Abo.
+    expect(post).toHaveBeenCalledTimes(3)
+    expect(post).toHaveBeenLastCalledWith('/push/state', expect.objectContaining({ endpoint: ENDPOINT }))
+  })
+})
+
+describe('usePush: Fehler im Browser und auf dem Server', () => {
+  it.each([1, 2, 3])('prüft neu, wenn der Browser die %i. Frage nach dem Abo ablehnt', async (nth) => {
+    localStorage.setItem(PUSH_USER_KEY, USER_A)
+    const { pushManager } = fakeBrowser({ subscription: true })
+    const { push, get, post } = await load()
+    get.mockResolvedValue({ publicKey: SERVER_KEY })
+    post.mockResolvedValue({ known: true, publicKey: SERVER_KEY })
+    const answer = pushManager.getSubscription.getMockImplementation()
+    let asked = 0
+    pushManager.getSubscription.mockImplementation(async () => {
+      if (++asked === nth) throw new DOMException('abgebrochen', 'AbortError')
+      return (await answer?.()) ?? null
+    })
+    const { result } = renderHook(() => push.usePush(USER_A), { wrapper: hookWrapper() })
+    await waitFor(() => expect(result.current.state).toBe('unknown'))
+
+    toForeground()
+    await waitFor(() => expect(result.current.state).toBe('active'))
+  })
+
+  it('lädt das Konto neu, wenn die Sitzung beim Einschalten schon beendet ist', async () => {
+    fakeBrowser()
+    const { push, get, post, put, ApiRequestError } = await load()
+    get.mockResolvedValue({ publicKey: SERVER_KEY })
+    post.mockResolvedValue({ known: false, publicKey: SERVER_KEY })
+    put.mockRejectedValue(new ApiRequestError(401, 'unauthorized'))
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children)
+    const { result } = renderHook(() => push.usePush(USER_A), { wrapper })
+    await waitFor(() => expect(result.current.state).toBe('inactive'))
+    const reload = vi.spyOn(qc, 'invalidateQueries')
+
+    act(() => result.current.enable())
+
+    await waitFor(() => expect(result.current.error).toMatchObject({ code: 'unauthorized' }))
+    expect(reload).toHaveBeenCalledWith({ queryKey: ['me'], exact: true })
+  })
+})
+
+describe('usePush: Einschalten während einer Prüfung ohne Netz', () => {
+  it('lässt „eingeschaltet“ stehen, wenn die vorher begonnene Meldung danach scheitert', async () => {
+    localStorage.setItem(INSTALLATION_KEY, STORED_INSTALLATION)
+    fakeBrowser()
+    const { push, get, post, put, ApiRequestError } = await load()
+    get.mockResolvedValue({ publicKey: SERVER_KEY })
+    post.mockResolvedValue({ known: false, publicKey: SERVER_KEY })
+    put.mockResolvedValue(undefined)
+    const { result } = renderHook(() => push.usePush(USER_A), { wrapper: hookWrapper() })
+    await waitFor(() => expect(result.current.state).toBe('inactive'))
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60_000)
+    let fail: (err: unknown) => void = () => undefined
+    post.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject
+      }),
+    )
+    toForeground()
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+    act(() => result.current.enable())
+    await waitFor(() => expect(result.current.state).toBe('active'))
+
+    await act(async () => {
+      fail(new ApiRequestError(0, 'network'))
       await new Promise((resolve) => setTimeout(resolve, 20))
     })
 
@@ -753,6 +851,27 @@ describe('usePush: Erlaubnis in den Einstellungen geändert', () => {
     toForeground()
 
     await waitFor(() => expect(result.current.state).toBe('inactive'))
+  })
+})
+
+describe('usePush: in einem anderen Tab eingeschaltet', () => {
+  it('zeigt „eingeschaltet“, statt die gemerkte Meldung „kein Abo“ zu übernehmen', async () => {
+    const { pushManager } = fakeBrowser()
+    localStorage.setItem(INSTALLATION_KEY, STORED_INSTALLATION)
+    const { push, get, post } = await load()
+    get.mockResolvedValue({ publicKey: SERVER_KEY })
+    post.mockResolvedValue({ known: false, publicKey: SERVER_KEY })
+    const { result } = renderHook(() => push.usePush(USER_A), { wrapper: hookWrapper() })
+    await waitFor(() => expect(result.current.state).toBe('inactive'))
+
+    // Der andere Tab teilt sich Abo und Speicher mit diesem.
+    await pushManager.subscribe({ userVisibleOnly: true })
+    localStorage.setItem(PUSH_USER_KEY, USER_A)
+    post.mockResolvedValue({ known: true, publicKey: SERVER_KEY })
+    toForeground()
+
+    await waitFor(() => expect(result.current.state).toBe('active'))
+    expect(post).toHaveBeenLastCalledWith('/push/state', expect.objectContaining({ endpoint: ENDPOINT }))
   })
 })
 
@@ -879,6 +998,37 @@ describe('Gerätekennung', () => {
     const stored = localStorage.getItem(INSTALLATION_KEY)
     expect(stored).toMatch(UUID)
     expect(post).toHaveBeenCalledWith('/push/state', expect.objectContaining({ installationId: stored }))
+  })
+
+  it('gilt nicht weiter, wenn ein anderer Tab sie beim Abmelden entfernt hat', async () => {
+    fakeBrowser({ subscription: true })
+    const { push, post } = await load()
+    post.mockResolvedValue({ known: true, publicKey: SERVER_KEY })
+    await push.reportPushState(USER_A)
+    const before = localStorage.getItem(INSTALLATION_KEY)
+
+    localStorage.removeItem(INSTALLATION_KEY)
+    await push.reportPushState(USER_B, { force: true })
+
+    const after = localStorage.getItem(INSTALLATION_KEY)
+    expect(after).toMatch(UUID)
+    expect(after).not.toBe(before)
+    expect(post).toHaveBeenLastCalledWith('/push/state', expect.objectContaining({ installationId: after }))
+  })
+
+  it('bleibt ohne Speicher im Browser bis zum Schließen der App dieselbe', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Speicher nicht verfügbar', 'QuotaExceededError')
+    })
+    fakeBrowser({ subscription: true })
+    const { push, post } = await load()
+    post.mockResolvedValue({ known: true, publicKey: SERVER_KEY })
+    await push.reportPushState(USER_A)
+    await push.reportPushState(USER_A, { force: true })
+    const ids = post.mock.calls.map(([, body]) => (body as { installationId: string }).installationId)
+    expect(ids).toHaveLength(2)
+    expect(ids[0]).toMatch(UUID)
+    expect(ids[1]).toBe(ids[0])
   })
 
   it('entsteht beim Einschalten von Push im Profil', async () => {

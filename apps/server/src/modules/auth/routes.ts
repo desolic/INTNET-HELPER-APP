@@ -1,7 +1,7 @@
 import { loginSchema, passwordResetConfirmSchema, passwordResetRequestSchema, registerSchema } from '@roa/shared'
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
-import { endSession, startSession } from '../../lib/auth.js'
+import { clearSessionCookie, deleteSession, startSession } from '../../lib/auth.js'
 import { hashPassword, randomToken, sha256, verifyPassword } from '../../lib/crypto.js'
 import { ApiError } from '../../lib/errors.js'
 import { getActiveFestival } from '../../lib/festival.js'
@@ -79,7 +79,19 @@ const routes: FastifyPluginAsync = async (app) => {
       throw new ApiError(401, 'invalid_credentials')
     }
     if (!(await verifyPassword(user.password_hash, input.password))) throw new ApiError(401, 'invalid_credentials')
-    await startSession(app, request, reply, user.id)
+    await app.db.transaction().execute(async (trx) => {
+      // Während der Prüfung kann das Passwort geändert worden sein. Dabei endeten alle Sitzungen, und mit dem alten
+      // Passwort darf keine neue entstehen. Die Sperre gilt bis zum Anlegen der Sitzung.
+      const unchanged = await trx
+        .selectFrom('app_user')
+        .select('id')
+        .where('id', '=', user.id)
+        .where('password_hash', '=', user.password_hash)
+        .forShare()
+        .executeTakeFirst()
+      if (!unchanged) throw new ApiError(401, 'invalid_credentials')
+      await startSession(app, request, reply, user.id, trx)
+    })
     return { user: await loadMe(app.db, user.id) }
   })
 
@@ -89,14 +101,19 @@ const routes: FastifyPluginAsync = async (app) => {
     // Der Body ist freiwillig. Ein unlesbarer Body darf das Abmelden nicht verhindern.
     const body = logoutSchema.safeParse(request.body ?? {})
     const pushEndpoint = body.success ? body.data.pushEndpoint : undefined
-    if (request.user && pushEndpoint) {
-      await app.db
+    const user = request.user
+    // Zuerst die Sitzung: Das wartet auf ein Eintragen des Abos, das gerade läuft (holdSession). Danach ist es hier zu
+    // sehen und wird mit gelöscht.
+    await app.db.transaction().execute(async (trx) => {
+      await deleteSession(trx, request)
+      if (!user || !pushEndpoint) return
+      await trx
         .deleteFrom('push_subscription')
         .where('endpoint', '=', pushEndpoint)
-        .where('user_id', '=', request.user.id)
+        .where('user_id', '=', user.id)
         .execute()
-    }
-    await endSession(app, request, reply)
+    })
+    clearSessionCookie(reply)
     return reply.status(204).send()
   })
 

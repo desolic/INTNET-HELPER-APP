@@ -74,9 +74,11 @@ function storedInstallationId(): string | null {
 function installationId(): string {
   const stored = storedInstallationId()
   if (stored) return stored
-  sessionInstallationId = crypto.randomUUID()
-  writeStorage(INSTALLATION_KEY, sessionInstallationId)
-  return sessionInstallationId
+  const id = crypto.randomUUID()
+  writeStorage(INSTALLATION_KEY, id)
+  // Nur ohne Speicher im Arbeitsspeicher halten. Sonst überlebte die Kennung dort das Abmelden in einem anderen Tab.
+  if (readStorage(INSTALLATION_KEY) !== id) sessionInstallationId = id
+  return id
 }
 
 function forgetInstallation(): void {
@@ -127,7 +129,7 @@ function hasServerKey(sub: PushSubscription, publicKey: string): boolean {
   return sameKey(sub.options.applicationServerKey, keyBytes(publicKey))
 }
 
-/** Hat der Server das Abo endgültig abgelehnt (Adresse nicht zugelassen, Push nicht eingerichtet)? */
+/** Hat der Server das Abo endgültig abgelehnt (Abo erloschen, Adresse nicht zugelassen, Push nicht eingerichtet)? */
 function isRejected(err: unknown): boolean {
   return err instanceof ApiRequestError && (err.status === 400 || err.status === 409)
 }
@@ -334,22 +336,31 @@ export function usePush(userId: string) {
         show('denied')
         await reportPushState(userId)
       } else {
-        // Abo mit einem alten Serverschlüssel vorher entfernen. Beim Einschalten darf vor subscribe() nichts warten,
-        // sonst verfällt auf iOS die Nutzeraktion (Apple: subscribe direkt im Event-Handler aufrufen).
-        const sub = await reg.current.pushManager.getSubscription()
-        const staleKey = sub !== null && !hasServerKey(sub, publicKey)
-        if (staleKey) await sub.unsubscribe().catch(() => undefined)
-        // Nach dem Entfernen neu melden. Eine gemerkte Meldung stammt noch aus der Zeit mit dem alten Abo und hieße
-        // „eingeschaltet“, und der Server behielte das Abo bis zur nächsten Meldung.
-        let report = await reportPushState(userId, { force: force || staleKey })
-        // Die gemerkte Meldung kennt noch ein Abo, der Browser hat es inzwischen verworfen (Mitteilungen aus- und wieder
-        // eingeschaltet), oder ein anderer Tab hat Push ausgeschaltet.
-        if (report === 'known' && !sub) report = await reportPushState(userId, { force: true })
-        show(REPORT_STATE[report])
-        // Der gemerkte Serverschlüssel ist überholt. Mit ihm entstünde beim Einschalten ein Abo, das nicht zum Server
-        // passt. Neu laden statt übernehmen, weil auch die gemerkte Meldung die ältere von beiden sein kann.
-        if (reportedKey !== undefined && reportedKey !== publicKey) {
-          void qc.invalidateQueries({ queryKey: SERVER_KEY })
+        try {
+          // Passt das Abo nicht zum gemerkten Serverschlüssel, neu melden statt eine gemerkte Meldung zu übernehmen.
+          // Welcher von beiden veraltet ist, zeigt erst die Antwort des Servers: Ein altes Abo entfernt sendPushState()
+          // schon hier, denn beim Einschalten darf vor subscribe() nichts warten, sonst verfällt auf iOS die Nutzeraktion
+          // (Apple: subscribe direkt im Event-Handler aufrufen).
+          const sub = await reg.current.pushManager.getSubscription()
+          const otherKey = sub !== null && !hasServerKey(sub, publicKey)
+          let report = await reportPushState(userId, { force: force || otherKey })
+          // Passt die Meldung nicht zu dem Abo, das der Browser jetzt hat, neu melden. Beispiele: Die gemerkte Meldung
+          // kennt noch ein Abo, das der Browser verworfen hat (Mitteilungen aus- und wieder eingeschaltet). Ein anderer
+          // Tab hat Push aus- oder eingeschaltet. Oder diese Meldung begann vor dem Einschalten und kam erst danach beim
+          // Server an, der dann das neue Abo gelöscht hat.
+          const subscribed = (await reg.current.pushManager.getSubscription()) !== null
+          if (report !== 'unverified' && (report === 'known') !== subscribed) {
+            report = await reportPushState(userId, { force: true })
+          }
+          show(REPORT_STATE[report])
+          // Der gemerkte Serverschlüssel ist überholt. Mit ihm entstünde beim Einschalten ein Abo, das nicht zum Server
+          // passt. Neu laden statt übernehmen, weil auch die gemerkte Meldung die ältere von beiden sein kann.
+          if (reportedKey !== undefined && reportedKey !== publicKey) {
+            void qc.invalidateQueries({ queryKey: SERVER_KEY })
+          }
+        } catch {
+          // Der Browser hat die Frage nach dem Abo abgelehnt. Ohne Ergebnis bliebe der Status für immer „wird geprüft“.
+          show('unknown')
         }
       }
       // Bei der Meldung kann der Server ein Abo gelöscht oder eingetragen haben, die Zahl der Geräte steht im Konto.
@@ -418,7 +429,13 @@ export function usePush(userId: string) {
       .catch((err: unknown) => {
         if (permission() === 'denied') setState('denied')
         else if (err instanceof DOMException && err.name === 'NotAllowedError') setNotAllowed(true)
-        else setError(err)
+        else {
+          setError(err)
+          // Die Sitzung ist beendet: Das Konto neu laden, danach zeigt die App die Anmeldung (wie in query-client.ts).
+          if (err instanceof ApiRequestError && err.code === 'unauthorized') {
+            void qc.invalidateQueries({ queryKey: ME_KEY, exact: true })
+          }
+        }
       })
       .finally(() => setBusy(false))
   }
@@ -437,11 +454,13 @@ export function usePush(userId: string) {
   }
 
   // Fehlt ohne Verbindung schon der Schlüssel des Servers, bleibt der Status „wird geprüft“, die Fehlermeldung
-  // erklärt warum.
+  // erklärt warum. Wartet die Abfrage darauf, dass das Gerät wieder online ist (isPaused), steht der Grund nur in
+  // failureReason.
+  const keyError = key.error ?? (key.isPaused ? key.failureReason : null)
   return {
     state,
     busy,
-    error: error ?? (publicKey === undefined ? key.error : null),
+    error: error ?? (publicKey === undefined ? keyError : null),
     notAllowed,
     enable,
     disable,

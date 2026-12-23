@@ -24,7 +24,7 @@ import {
 } from '../../api/queries'
 import type { AvailabilitySlot, Me, TestNotificationResult } from '../../api/types'
 import { useToast } from '../../components/Toast'
-import { Alert, Button, Card, ErrorMessage, Field, Loading, Page } from '../../components/ui'
+import { Alert, Button, Card, ErrorMessage, Field, Loading, NotLoaded, Page } from '../../components/ui'
 import { formatLongDay, formatTimeRange, zonedToIso } from '../../lib/format'
 import { otherPushDevices, usePush } from '../../pwa/push'
 
@@ -44,6 +44,21 @@ export function ProfilePage() {
   )
 }
 
+/** Entwurf ohne das, was unverändert gespeichert wurde. Was während des Speicherns dazukam, bleibt stehen. */
+function withoutSaved<T>(draft: Record<string, T>, saved: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.entries(draft).filter(([key, value]) => saved[key] !== value))
+}
+
+/**
+ * Entwurf nach einer Eingabe. Steht damit wieder der gespeicherte Wert da (`undone`), fällt der Eintrag weg. Sonst gälte er
+ * nach dem nächsten Laden als Änderung und überschriebe, was ein anderes Gerät inzwischen gespeichert hat.
+ * Läuft gerade ein Speichern, zählt auch der alte Wert als neue Eingabe: Der Server kann den anderen schon haben.
+ */
+function withEntry<T>(draft: Record<string, T>, key: string, value: T, undone: boolean): Record<string, T> {
+  const { [key]: _previous, ...rest } = draft
+  return undone ? rest : { ...rest, [key]: value }
+}
+
 function ProfileForm({ me }: { me: Me }) {
   const { t } = useTranslation()
   const update = useUpdateProfile()
@@ -60,14 +75,13 @@ function ProfileForm({ me }: { me: Me }) {
   const [draft, setDraft] = useState<Partial<typeof saved>>({})
   const form = { ...saved, ...draft }
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) =>
-    setDraft({ ...draft, [k]: e.target.value })
+    setDraft(withEntry(draft, k, e.target.value, e.target.value === saved[k] && !update.isPending))
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const { birthYear, ...rest } = draft
     update.mutate(birthYear === undefined ? rest : { ...rest, birthYear: Number(birthYear) }, {
       onSuccess: () => {
-        // Wer während des Speicherns weitergetippt hat, behält seine Eingaben.
-        setDraft((current) => (current === draft ? {} : current))
+        setDraft((now) => withoutSaved(now, draft))
         toast(t('common.saved'))
       },
     })
@@ -217,16 +231,37 @@ function testMessageKey(
   return 'email'
 }
 
+/** Rechnet die hier geänderten Bereiche (an- oder abgewählt) in die gespeicherten ein. */
+function applyPreferences(saved: number[], draft: Record<string, boolean>): number[] {
+  const added = Object.keys(draft).map(Number)
+  return [...saved.filter((id) => draft[id] ?? true), ...added.filter((id) => draft[id] && !saved.includes(id))]
+}
+
+/** Wunschbereiche. Wie ProfileForm hält die Karte nur die hier geänderten, alles andere kommt aus `prefs`. */
 function PreferencesCard() {
   const { t } = useTranslation()
   const areas = useAreas()
   const prefs = usePreferences()
   const save = useSavePreferences()
   const toast = useToast()
-  const [selected, setSelected] = useState<number[] | null>(null)
-  const current = selected ?? prefs.data ?? []
-  if (!areas.data?.length) return null
-  const toggle = (id: number) => setSelected(current.includes(id) ? current.filter((x) => x !== id) : [...current, id])
+  const [draft, setDraft] = useState<Record<string, boolean>>({})
+  if (areas.data?.length === 0) return null
+  const saved = prefs.data
+  // Ohne gespeicherten Stand sähe es so aus, als wäre nichts ausgewählt.
+  if (!areas.data || !saved) {
+    return (
+      <Card>
+        <h2>{t('profile.preferencesTitle')}</h2>
+        <NotLoaded query={areas.data ? prefs : areas} />
+      </Card>
+    )
+  }
+  const current = applyPreferences(saved, draft)
+  const dirty = Object.entries(draft).some(([id, on]) => on !== saved.includes(Number(id)))
+  const toggle = (id: number) => {
+    const on = !current.includes(id)
+    setDraft(withEntry(draft, String(id), on, on === saved.includes(id) && !save.isPending))
+  }
   return (
     <Card>
       <h2>{t('profile.preferencesTitle')}</h2>
@@ -248,12 +283,12 @@ function PreferencesCard() {
       </div>
       <ErrorMessage error={save.error} />
       <Button
-        disabled={selected === null}
+        disabled={!dirty}
         busy={save.isPending}
         onClick={() =>
-          save.mutate(current, {
+          save.mutate((latest) => applyPreferences(latest, draft), {
             onSuccess: () => {
-              setSelected(null)
+              setDraft((now) => withoutSaved(now, draft))
               toast(t('common.saved'))
             },
           })
@@ -276,13 +311,26 @@ function festivalDays(startsOn: string, endsOn: string): string[] {
   return out
 }
 
+const slotKey = (slot: AvailabilitySlot) => [slot.kind, Date.parse(slot.startsAt), Date.parse(slot.endsAt)].join('/')
+
+type AvailabilityChanges = Record<string, AvailabilitySlot | null>
+
+/** Rechnet die Änderungen (neue Zeiten, null für entfernte) in die gespeicherten Zeiten ein. */
+function applyAvailability(saved: AvailabilitySlot[], changes: AvailabilityChanges): AvailabilitySlot[] {
+  const byKey = Object.fromEntries(saved.map((slot) => [slotKey(slot), slot]))
+  return Object.values({ ...byKey, ...changes })
+    .filter((slot) => slot !== null)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+}
+
+/** Verfügbarkeit. Wie bei den Wunschbereichen hält die Karte nur die Änderungen. */
 function AvailabilityCard() {
   const { t } = useTranslation()
   const festival = useFestival()
   const availability = useAvailability()
   const save = useSaveAvailability()
   const toast = useToast()
-  const [slots, setSlots] = useState<AvailabilitySlot[]>([])
+  const [changes, setChanges] = useState<AvailabilityChanges>({})
   const [draft, setDraft] = useState({
     kind: 'festival' as AvailabilitySlot['kind'],
     day: '',
@@ -291,29 +339,33 @@ function AvailabilityCard() {
   })
   const [draftError, setDraftError] = useState(false)
 
-  useEffect(() => {
-    if (availability.data) setSlots(availability.data)
-  }, [availability.data])
-
-  if (!festival.data) return null
+  if (festival.data === null) return null
+  if (!festival.data || !availability.data) {
+    return (
+      <Card>
+        <h2>{t('profile.availabilityTitle')}</h2>
+        <NotLoaded query={festival.data ? availability : festival} />
+      </Card>
+    )
+  }
+  const saved = availability.data.map(slotKey)
+  const slots = applyAvailability(availability.data, changes)
+  const dirty = Object.entries(changes).some(([key, slot]) => saved.includes(key) !== (slot !== null))
   const days = festivalDays(festival.data.startsOn, festival.data.endsOn)
   const day = draft.day || days[2] || days[0] || ''
 
+  const change = (key: string, slot: AvailabilitySlot | null) =>
+    setChanges(withEntry(changes, key, slot, (slot !== null) === saved.includes(key) && !save.isPending))
   const add = () => {
-    if (draft.to <= draft.from) {
+    if (!draft.from || draft.to <= draft.from) {
       setDraftError(true)
       return
     }
     setDraftError(false)
-    const next = [
-      ...slots,
-      { kind: draft.kind, startsAt: zonedToIso(day, draft.from), endsAt: zonedToIso(day, draft.to) },
-    ]
-    next.sort((a, b) => a.startsAt.localeCompare(b.startsAt))
-    setSlots(next)
+    const slot = { kind: draft.kind, startsAt: zonedToIso(day, draft.from), endsAt: zonedToIso(day, draft.to) }
+    change(slotKey(slot), slot)
   }
-  const remove = (i: number) => setSlots(slots.filter((_, j) => j !== i))
-  const dirty = JSON.stringify(slots) !== JSON.stringify(availability.data ?? [])
+  const remove = (slot: AvailabilitySlot) => change(slotKey(slot), null)
 
   return (
     <Card>
@@ -323,13 +375,13 @@ function AvailabilityCard() {
         <p className="muted small">{t('profile.availabilityEmpty')}</p>
       ) : (
         <ul className="link-list" style={{ marginBottom: 12 }}>
-          {slots.map((s, i) => (
-            <li key={`${s.startsAt}-${s.kind}`} className="spread" style={{ padding: '8px 0', alignItems: 'center' }}>
+          {slots.map((s) => (
+            <li key={slotKey(s)} className="spread" style={{ padding: '8px 0', alignItems: 'center' }}>
               <span>
                 <strong>{t(`profile.availabilityKind.${s.kind}`)}</strong>: {formatLongDay(s.startsAt)},{' '}
                 {formatTimeRange(s.startsAt, s.endsAt)} {t('common.oClock')}
               </span>
-              <Button variant="ghost" onClick={() => remove(i)} aria-label={t('common.remove')}>
+              <Button variant="ghost" onClick={() => remove(s)} aria-label={t('common.remove')}>
                 {t('common.remove')}
               </Button>
             </li>
@@ -395,7 +447,14 @@ function AvailabilityCard() {
         <Button
           disabled={!dirty}
           busy={save.isPending}
-          onClick={() => save.mutate(slots, { onSuccess: () => toast(t('common.saved')) })}
+          onClick={() =>
+            save.mutate((latest) => applyAvailability(latest, changes), {
+              onSuccess: () => {
+                setChanges((now) => withoutSaved(now, changes))
+                toast(t('common.saved'))
+              },
+            })
+          }
         >
           {t('common.save')}
         </Button>

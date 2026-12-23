@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useFestival, useMe, useMyShifts } from '../../api/queries'
-import { Card, Loading } from '../../components/ui'
+import { Card, Loading, NotLoaded } from '../../components/ui'
 import { formatDate, formatLongDay, formatTimeRange } from '../../lib/format'
 
 export function HomePage() {
@@ -11,17 +11,17 @@ export function HomePage() {
   const myShifts = useMyShifts(Boolean(me.data))
   const next = me.data ? myShifts.data?.find((a) => new Date(a.shift.endsAt).getTime() > Date.now()) : undefined
 
-  if (festival.isPending) return <Loading />
+  if (festival.isPending && !festival.isPaused) return <Loading />
   return (
     <section className="page">
       <h1>{festival.data?.name ?? t('home.welcome')}</h1>
-      {festival.data ? (
+      {festival.data && (
         <p className="muted">
           {t('home.dates', { from: formatDate(festival.data.startsOn), to: formatDate(festival.data.endsOn) })}
         </p>
-      ) : (
-        <p className="muted">{t('home.noFestival')}</p>
       )}
+      {festival.data === null && <p className="muted">{t('home.noFestival')}</p>}
+      {festival.data === undefined && <NotLoaded query={festival} />}
 
       {next && (
         <Card>

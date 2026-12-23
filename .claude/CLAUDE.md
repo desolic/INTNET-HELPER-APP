@@ -351,7 +351,14 @@ pnpm-Monorepo (Node ab 22 laut `package.json`, `.nvmrc` nennt 26): `apps/server`
 Neueste zuerst. Jede Änderung am Repo bringt ihren Eintrag im selben Commit mit. Die Commit-Kennung eines Eintrags
 wird mit der nächsten Änderung nachgetragen, weil sie vor dem Commit nicht feststeht.
 
-- **23.12.2026** Benachrichtigungen nach einer zweiten, unabhängigen Prüfung überarbeitet, jede Korrektur mit Test.
+- **23.12.2026** Weitere Befunde aus der Prüfung behoben, auch ältere, jede Korrektur mit Test.
+  Server: Reihenfolge der Zustellung (erst Nachrichten ohne Push-Versuch, dann die übrigen fälligen E-Mails, darin
+  jeweils Notfälle zuerst), erloschene Push-Abos 90 Tage als Hash gemerkt (Migration `0004`), Push-Abo nur mit
+  gültiger Sitzung, gleichzeitige Passwortwechsel und Abmeldungen, Beenden mit offenen Verbindungen, Start nur mit
+  beiden VAPID-Schlüsseln oder keinem.
+  Web-App: Offline-Speicher für mehrere Tabs, Nachladen nach einem Start ohne Netz, Meldung bei fehlender Verbindung auf
+  allen Seiten, Wunschbereiche und Verfügbarkeit speichern nur die eigene Änderung. Pflichtenheft auf dem Stand des Codes.
+- **23.12.2026** `b820eb5` Benachrichtigungen nach einer zweiten, unabhängigen Prüfung überarbeitet, jede Korrektur mit Test.
   Zustellung: Wiederholung von E-Mails bis zum Ablauf der Nachricht, Vorrang für Notfall-Einteilungen, keine E-Mail
   mehr nach einer späten Bestätigung. Konto: Anmelden, Abmelden und Passwortwechsel gleichen Push-Abo, Offline-Speicher
   und andere Tabs ab. Betrieb: `SESSION_SECRET` entfällt, mit `NODE_ENV=production` ist `SMTP_URL` Pflicht. Pflichtenheft

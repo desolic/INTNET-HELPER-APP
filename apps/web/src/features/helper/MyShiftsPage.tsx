@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { useCancelAssignment, useMyShifts } from '../../api/queries'
 import type { MyAssignment } from '../../api/types'
 import { useToast } from '../../components/Toast'
-import { Badge, Button, Card, ErrorMessage, Loading, Page } from '../../components/ui'
+import { Badge, Button, Card, ErrorMessage, NotLoaded, Page } from '../../components/ui'
 import { dayKey, formatLongDay, formatTime, formatTimeRange } from '../../lib/format'
 
 function groupByDay(items: MyAssignment[]) {
@@ -20,11 +20,10 @@ export function MyShiftsPage() {
   const shifts = useMyShifts()
   const cancel = useCancelAssignment()
   const toast = useToast()
-  if (shifts.isPending) return <Loading />
-  if (shifts.isError && !shifts.data) return <ErrorMessage error={shifts.error} />
+  if (!shifts.data) return <NotLoaded query={shifts} />
   const now = Date.now()
-  const upcoming = (shifts.data ?? []).filter((a) => new Date(a.shift.endsAt).getTime() > now)
-  const past = (shifts.data ?? []).filter((a) => new Date(a.shift.endsAt).getTime() <= now)
+  const upcoming = shifts.data.filter((a) => new Date(a.shift.endsAt).getTime() > now)
+  const past = shifts.data.filter((a) => new Date(a.shift.endsAt).getTime() <= now)
 
   const onCancel = (a: MyAssignment) => {
     if (!window.confirm(t('shift.cancelConfirm'))) return

@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import type { Database } from '../db/index.js'
 import { randomToken, sha256 } from './crypto.js'
 import { forbidden, unauthorized } from './errors.js'
 
@@ -32,9 +33,16 @@ function cookieOptions(app: FastifyInstance) {
   }
 }
 
-export async function startSession(app: FastifyInstance, request: FastifyRequest, reply: FastifyReply, userId: string) {
+/** Legt eine Sitzung an und setzt das Cookie. Mit `db` innerhalb einer laufenden Transaktion. */
+export async function startSession(
+  app: FastifyInstance,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  userId: string,
+  db: Database = app.db,
+) {
   const token = randomToken()
-  await app.db
+  await db
     .insertInto('user_session')
     .values({
       token_hash: sha256(token),
@@ -46,10 +54,32 @@ export async function startSession(app: FastifyInstance, request: FastifyRequest
   reply.setCookie(SESSION_COOKIE, token, cookieOptions(app))
 }
 
-export async function endSession(app: FastifyInstance, request: FastifyRequest, reply: FastifyReply) {
+/** Beendet die Sitzung in der Datenbank. Das Cookie löscht clearSessionCookie(). */
+export async function deleteSession(db: Database, request: FastifyRequest): Promise<void> {
   const token = request.cookies[SESSION_COOKIE]
-  if (token) await app.db.deleteFrom('user_session').where('token_hash', '=', sha256(token)).execute()
+  if (token) await db.deleteFrom('user_session').where('token_hash', '=', sha256(token)).execute()
+}
+
+export function clearSessionCookie(reply: FastifyReply): void {
   reply.clearCookie(SESSION_COOKIE, { path: '/' })
+}
+
+/**
+ * Hält Konto und Sitzung bis zum Ende der Transaktion fest, 401 ohne gültige Sitzung. Für Änderungen, die mit dem Abmelden
+ * oder einem neuen Passwort wieder verschwinden sollen: Der Sitzungs-Hook läuft schon nach den Kopfzeilen, bis der Body
+ * da ist, kann die Sitzung beendet sein.
+ * Zuerst das Konto, wie beim Passwortwechsel und beim Löschen des Kontos. Sonst sperren sich beide gegenseitig.
+ */
+export async function holdSession(trx: Database, request: FastifyRequest): Promise<void> {
+  const { id } = requireUser(request)
+  await trx.selectFrom('app_user').select('id').where('id', '=', id).forShare().execute()
+  const session = await trx
+    .selectFrom('user_session')
+    .select('user_id')
+    .where('token_hash', '=', sha256(request.cookies[SESSION_COOKIE] ?? ''))
+    .forShare()
+    .executeTakeFirst()
+  if (!session) throw unauthorized()
 }
 
 /**

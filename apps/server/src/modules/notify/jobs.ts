@@ -30,8 +30,9 @@ export function notifyDeps(app: FastifyInstance): NotifyDeps {
 /**
  * Hintergrundarbeit im Server-Prozess: alle 15 Sekunden unbestätigte Push-Zustellungen nach Fristablauf zählen und
  * fällige Benachrichtigungen zustellen, jede Minute Erinnerungen planen, einmal pro Stunde alte Benachrichtigungen löschen.
- * Läuft ein Durchgang noch, wird kein zweiter gestartet. Die Zustellung läuft Zeile für Zeile, Notfall-Einteilungen
- * zuerst: Eine neue Notfall-Einteilung wartet höchstens auf die eine Benachrichtigung, die gerade zugestellt wird.
+ * Läuft ein Durchgang noch, wird kein zweiter gestartet. Die Zustellung läuft Zeile für Zeile, neue
+ * Notfall-Einteilungen zuerst (Reihenfolge siehe claimNext()): Eine solche wartet nur auf die Benachrichtigung, die
+ * gerade zugestellt wird, und auf Notfall-Einteilungen vor ihr.
  * Ein Durchgang übernimmt höchstens `passMs` lang neue Zeilen. Danach beginnt gleich der nächste, wieder mit der
  * Planung. So kommen neue Erinnerungen auch dann an die Reihe, wenn der Mailserver hängt und sich Mails stauen.
  */

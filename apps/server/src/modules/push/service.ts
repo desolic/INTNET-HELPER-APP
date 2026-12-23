@@ -1,5 +1,7 @@
 import { sql } from 'kysely'
 import type { Database } from '../../db/index.js'
+import { sha256 } from '../../lib/crypto.js'
+import { ApiError } from '../../lib/errors.js'
 import {
   buildPushPayload,
   isApplePushEndpoint,
@@ -125,7 +127,7 @@ async function sendToDevice(
 
 async function recordResult(
   ctx: PushContext,
-  sub: { id: string; endpoint: string },
+  sub: { id: string; endpoint: string; p256dh: string },
   deliveryId: string,
   result: TransportResult,
 ): Promise<void> {
@@ -158,8 +160,12 @@ async function recordResult(
     .execute()
 
   if (result.kind === 'gone') {
-    // Abo abgelaufen oder abgemeldet (404/410). Die App meldet beim nächsten Start ein neues Abo.
-    await db.deleteFrom('push_subscription').where('id', '=', sub.id).execute()
+    // Abo abgelaufen oder abgemeldet (404/410). Meldet der Browser dasselbe Abo noch einmal, lehnt saveSubscription()
+    // es ab, und das Profil zeigt Push als ausgeschaltet.
+    await db.transaction().execute(async (trx) => {
+      await trx.deleteFrom('push_subscription').where('id', '=', sub.id).execute()
+      await rememberGone(trx, sub)
+    })
     return
   }
 
@@ -190,15 +196,34 @@ async function recordResult(
     .execute()
   ctx.log(`Push abgelehnt (${reason}). VAPID-Konfiguration prüfen, wenn das bei vielen Geräten auftritt.`)
   const sameService = `${new URL(sub.endpoint).origin}/`
-  await sql`
-    delete from push_subscription s
-    where s.id = ${sub.id} and s.failure_count >= ${DELETE_AFTER_REJECTIONS}
-      and exists (
-        select 1 from push_subscription other
-        where other.id <> s.id and starts_with(other.endpoint, ${sameService})
-          and other.last_success_at > s.first_rejected_at
-      )
-  `.execute(db)
+  await db.transaction().execute(async (trx) => {
+    const deleted = await sql`
+      delete from push_subscription s
+      where s.id = ${sub.id} and s.failure_count >= ${DELETE_AFTER_REJECTIONS}
+        and exists (
+          select 1 from push_subscription other
+          where other.id <> s.id and starts_with(other.endpoint, ${sameService})
+            and other.last_success_at > s.first_rejected_at
+        )
+    `.execute(trx)
+    if (deleted.numAffectedRows) await rememberGone(trx, sub)
+  })
+}
+
+/**
+ * Kennung eines Abos in der Liste der erloschenen. Mit dem Schlüssel, nicht nur mit der Adresse: Legt ein Gerät ein neues
+ * Abo an, hat es neue Schlüssel und zählt nicht als erloschen, selbst wenn der Push-Dienst die Adresse noch einmal
+ * vergibt. Das soll er nach der Push API nicht tun.
+ */
+const goneHash = (sub: { endpoint: string; p256dh: string }) => sha256(`${sub.endpoint}\n${sub.p256dh}`)
+
+/** Merkt sich ein Abo, das nicht mehr zu gebrauchen ist. */
+async function rememberGone(db: Database, sub: { endpoint: string; p256dh: string }): Promise<void> {
+  await db
+    .insertInto('push_endpoint_gone')
+    .values({ subscription_hash: goneHash(sub) })
+    .onConflict((oc) => oc.column('subscription_hash').doNothing())
+    .execute()
 }
 
 /**
@@ -240,13 +265,24 @@ export async function acknowledgeDelivery(db: Database, deliveryId: string): Pro
 /**
  * Nach Ablauf der Frist: angenommene, aber nicht bestätigte Zustellungen als verpasst zählen. Wer mehrfach hintereinander
  * nicht bestätigt, bekommt Schicht-Infos ab dann sofort auch per E-Mail, bis wieder eine Bestätigung kommt.
+ *
+ * Zuerst die Abos sperren, dann die Zustellungen: Wer ein Abo löscht (z. B. beim Abmelden), sperrt in derselben
+ * Reihenfolge. Sonst warteten beide aufeinander, und PostgreSQL bräche eine Seite ab. Abos, die gerade jemand anderes
+ * ändert, kommen beim nächsten Durchgang an die Reihe (skip locked).
  */
 export async function markMissedDeliveries(db: Database): Promise<number> {
   const result = await sql`
-    with missed as (
+    with free as (
+      select id from push_subscription where id in (
+        select d.subscription_id from push_delivery d join notification n on n.id = d.notification_id
+        where d.status = 'accepted' and n.ack_deadline_at <= now()
+      )
+      for update skip locked
+    ), missed as (
       update push_delivery d set status = 'missed'
       from notification n
       where d.notification_id = n.id and d.status = 'accepted' and n.ack_deadline_at <= now()
+        and (d.subscription_id is null or d.subscription_id in (select id from free))
       returning d.subscription_id
     ), counted as (
       select subscription_id, count(*)::int as n from missed where subscription_id is not null group by subscription_id
@@ -264,9 +300,21 @@ export interface SubscriptionInput {
   installationId: string
 }
 
-/** Speichert das Push-Abo dieses Geräts und löscht ersetzte Abos derselben App-Installation in diesem Konto. */
-export async function saveSubscription(db: Database, userId: string, input: SubscriptionInput): Promise<void> {
+/**
+ * Speichert das Push-Abo dieses Geräts und löscht ersetzte Abos derselben App-Installation in diesem Konto.
+ * Ein Abo, das der Push-Dienst schon als erloschen gemeldet hat, lehnt der Server ab: Manche Browser geben es trotzdem
+ * weiter aus (Mozilla-Bug 1486010, offen und unbestätigt). Die App meldet es dann im Browser ab.
+ *
+ * `authorize` läuft zuerst in derselben Transaktion und bricht sie ab, wenn die Person nicht mehr angemeldet ist.
+ */
+export async function saveSubscription(
+  db: Database,
+  userId: string,
+  input: SubscriptionInput,
+  authorize?: (trx: Database) => Promise<void>,
+): Promise<void> {
   await db.transaction().execute(async (trx) => {
+    await authorize?.(trx)
     await trx
       .insertInto('push_subscription')
       .values({
@@ -291,6 +339,14 @@ export async function saveSubscription(db: Database, userId: string, input: Subs
         }),
       )
       .execute()
+    // Erst nach dem Eintragen prüfen: Meldet der Push-Dienst das Abo gerade als erloschen, wartet die Anweisung oben
+    // auf das Löschen in recordResult(), und der Eintrag in der Liste ist hier schon zu sehen.
+    const gone = await trx
+      .selectFrom('push_endpoint_gone')
+      .select('subscription_hash')
+      .where('subscription_hash', '=', goneHash(input))
+      .executeTakeFirst()
+    if (gone) throw new ApiError(409, 'push_endpoint_gone')
     // Nur eigene Zeilen: Die Kennung kommt vom Client, mit einer fremden ließe sich sonst das Abo eines anderen
     // Kontos löschen. Ein altes Abo eines anderen Kontos auf demselben Gerät bleibt stehen, bis der Push-Dienst es
     // als abgemeldet meldet (404/410).

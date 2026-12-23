@@ -46,7 +46,8 @@ pnpm dev
   nicht.
 - Web Push braucht VAPID-Schlüssel in `apps/server/.env` (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`). Erzeugen mit
   `pnpm --filter @roa/server exec web-push generate-vapid-keys`. Ohne Schlüssel gibt es kein Push, dann gehen alle
-  Schicht-Infos per E-Mail raus. Weitere Einstellungen dazu stehen in `apps/server/.env.example`.
+  Schicht-Infos per E-Mail raus. Mit nur einem der beiden startet der Server nicht. Weitere Einstellungen dazu stehen in
+  `apps/server/.env.example`.
 - Läuft der Server hinter einem Reverse Proxy, muss `TRUST_PROXY` dessen Adresse nennen. Sonst zählen die
   Anfragegrenzen alle Aufrufer als eine Adresse. Lokal ist nichts einzutragen.
 - `pnpm db:seed` legt Testdaten mit erfundenen Personen an und bricht ab, wenn die Datenbank schon Daten enthält.

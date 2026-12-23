@@ -25,3 +25,15 @@ export function createQueryClient(): QueryClient {
   })
   return queryClient
 }
+
+/**
+ * Lädt nach, sobald eine ohne Verbindung gestartete App wieder online ist. TanStack Query hält das Gerät beim Start immer
+ * für online und bemerkt deshalb den ersten Wechsel nicht: Der alte Stand bliebe stehen, obwohl der Hinweis „Offline“
+ * verschwindet. Alle späteren Wechsel bemerkt es selbst. Den Startwert über onlineManager zu berichtigen hülfe auch.
+ * Meldet sich ein Gerät aber zu Unrecht als offline, wiederholte TanStack Query dann keine gescheiterte Abfrage mehr.
+ */
+export function refetchAfterOfflineStart(queryClient: QueryClient): void {
+  if (navigator.onLine) return
+  const refetch = () => void queryClient.refetchQueries({ type: 'active', stale: true })
+  window.addEventListener('online', refetch, { once: true })
+}

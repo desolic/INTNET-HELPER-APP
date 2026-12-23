@@ -3,6 +3,7 @@
     "name": "Römersee Open Air",
     "loading": "Lädt …",
     "offline": "Offline: Du siehst den zuletzt geladenen Stand.",
+    "waitsForConnection": "Keine Verbindung zum Server. Sobald du wieder online bist, lädt die App von selbst weiter.",
     "updateAvailable": "Eine neue Version der App ist da.",
     "updateNow": "Jetzt aktualisieren",
     "skipToContent": "Zum Inhalt springen",
@@ -51,6 +52,7 @@
     "not_found": "Nicht gefunden.",
     "conflict": "Das geht gerade nicht.",
     "rate_limited": "Zu viele Versuche. Bitte warte ein paar Minuten.",
+    "push_endpoint_gone": "Das bisherige Push-Abo dieses Geräts ist erloschen. Schalte Push bitte noch einmal ein.",
     "push_endpoint_not_allowed": "Dieser Browser nutzt einen Push-Dienst, den die App nicht kennt. Du bekommst Schicht-Infos per E-Mail.",
     "push_not_configured": "Push ist auf dem Server noch nicht eingerichtet. Du bekommst Schicht-Infos per E-Mail.",
     "invalid_credentials": "E-Mail-Adresse oder Passwort stimmen nicht.",
@@ -165,8 +167,7 @@
     "brightness": "Dreh die Bildschirmhelligkeit hoch, dann klappt das Scannen besser.",
     "rotate": "Neuen Code erzeugen",
     "rotateConfirm": "Der alte Code funktioniert danach nicht mehr. Nur nötig, wenn jemand anderes deinen Code hat. Fortfahren?",
-    "rotated": "Neuer Code erzeugt.",
-    "unavailable": "Der Code ist noch nicht geladen. Öffne diese Seite einmal mit Empfang, danach ist er offline verfügbar."
+    "rotated": "Neuer Code erzeugt."
   },
   "profile": {
     "title": "Profil",

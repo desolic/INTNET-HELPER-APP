@@ -33,6 +33,22 @@ describe('Anfragegrenzen je Konto', () => {
 })
 
 describe('Anfragegrenzen je IP-Adresse', () => {
+  it('begrenzt Links für ein neues Passwort auf 5 in der Minute', async () => {
+    const { email } = await register()
+    const request = async (remoteAddress: string) =>
+      (
+        await ctx.app.inject({
+          method: 'POST',
+          url: '/api/auth/password-reset/request',
+          remoteAddress,
+          payload: { email },
+        })
+      ).statusCode
+    for (let i = 0; i < 5; i++) expect(await request('203.0.113.80')).toBe(204)
+    expect(await request('203.0.113.80')).toBe(429)
+    expect(ctx.mailer.sent).toHaveLength(5)
+  })
+
   it('bremst die öffentliche Empfangsbestätigung nach 300 Anfragen in der Minute', async () => {
     const ack = async (remoteAddress: string) =>
       (await ctx.app.inject({ method: 'POST', url: '/api/push/ack', remoteAddress, payload: {} })).statusCode

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useFestival, useMe, useShifts, useSignup } from '../../api/queries'
 import type { Shift } from '../../api/types'
 import { useToast } from '../../components/Toast'
-import { Alert, Badge, Button, Card, ErrorMessage, Field, Loading, Page } from '../../components/ui'
+import { Alert, Badge, Button, Card, ErrorMessage, Field, NotLoaded, Page } from '../../components/ui'
 import { dayKey, formatDateTime, formatLongDay, formatTimeRange } from '../../lib/format'
 
 export function ShiftPlanPage() {
@@ -25,8 +25,7 @@ export function ShiftPlanPage() {
     return [...m.entries()]
   }, [all])
 
-  if (shifts.isPending) return <Loading />
-  if (shifts.isError && !shifts.data) return <ErrorMessage error={shifts.error} />
+  if (!shifts.data) return <NotLoaded query={shifts} />
 
   const now = Date.now()
   const visible = all.filter(

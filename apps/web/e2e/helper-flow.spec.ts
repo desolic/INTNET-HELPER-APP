@@ -100,19 +100,27 @@ test('Helfer registriert sich, trägt sich ein, sieht QR-Code und Schichten auch
   await context.setOffline(true)
   await page.reload()
   await expect(page.getByText('Offline: Du siehst den zuletzt geladenen Stand.')).toBeVisible()
-  await page.getByRole('link', { name: 'Mein QR-Code' }).click()
-  await expect(page.getByRole('img', { name: 'Mein QR-Code' })).toBeVisible()
-  await shot(page, '07-offline-qr')
   await page.getByRole('link', { name: 'Meine Schichten' }).click()
   await expect(page.getByText('Küche').first()).toBeVisible()
-  await shot(page, '08-offline-meine-schichten')
+  await shot(page, '07-offline-meine-schichten')
+  await page.getByRole('link', { name: 'Mein QR-Code' }).click()
+  await expect(page.getByRole('img', { name: 'Mein QR-Code' })).toBeVisible()
+  await shot(page, '08-offline-qr')
+
+  // Wieder online: Die App lädt von selbst nach, auch wenn sie ohne Netz gestartet ist. Vorher warten, bis alle
+  // Versuche aus der Zeit ohne Netz gescheitert sind, sonst käme die Anfrage von einer Wiederholung. Dafür die Seite nur
+  // einmal öffnen: Beim Verlassen bricht TanStack Query ab, und „error“ stünde schon vor dem letzten Versuch da.
+  await expect.poll(() => page.evaluate(storedStatus, JSON.stringify(['me', 'qr'])), { timeout: 15_000 }).toBe('error')
+  const refetched = page.waitForResponse((r) => r.url().endsWith('/api/me/qr') && r.ok())
   await context.setOffline(false)
+  await refetched
+  await expect(page.getByText('Offline: Du siehst den zuletzt geladenen Stand.')).toBeHidden()
 
   // Schlechter Empfang: Das Gerät gilt als online, erreicht den Server aber nicht. Nach einem Neustart der App sind
   // Konto und QR-Code trotzdem da, auch wenn die App das Konto vorher vergeblich neu geladen hat (ein Versuch, zwei
   // Wiederholungen).
   await page.reload()
-  await expect(page.getByText('Küche').first()).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Mein QR-Code' })).toBeVisible()
   await page.route('**/api/**', (route) => route.abort())
   await page.getByRole('link', { name: 'Profil' }).click()
   // Erst der gescheiterte Stand im Offline-Speicher zeigt, dass er das Konto trotzdem behält.

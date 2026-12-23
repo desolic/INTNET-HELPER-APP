@@ -5,6 +5,7 @@ import {
   ageSessions,
   createArea,
   createFestival,
+  hoursFromNow,
   PUBLIC_URL,
   registerBody,
   registerUser,
@@ -135,6 +136,17 @@ describe('Anmeldung', () => {
     await ctx.app.inject({ method: 'POST', url: '/api/auth/logout', headers: { cookie: u.cookie } })
     const after = await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: u.cookie } })
     expect(after.json().user).toBeNull()
+  })
+
+  it('beendet eine abgelaufene Sitzung', async () => {
+    const u = await registerUser(ctx.app)
+    await ctx.db
+      .updateTable('user_session')
+      .set({ expires_at: hoursFromNow(-0.01) })
+      .execute()
+    const me = await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: u.cookie } })
+    expect(me.json().user).toBeNull()
+    expect(await ctx.db.selectFrom('user_session').selectAll().execute()).toEqual([])
   })
 
   it('verlängert bei Nutzung auch das Cookie, höchstens einmal je Stunde', async () => {
@@ -362,7 +374,54 @@ describe('Passwort vergessen', () => {
         return ctx.app.inject({ method: 'POST', url: '/api/me/password', headers: { cookie: u.cookie }, payload })
       },
     ])
-    for (const res of responses) expect(res.statusCode).toBeLessThan(500)
+    // Beide haben das alte Passwort geprüft. Das neue aus dem Link darf der Wechsel im Profil nicht mehr ersetzen.
+    expect(responses.map((r) => r.statusCode)).toEqual([204, 401])
+    const login = async (password: string) =>
+      (await ctx.app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: u.email, password } }))
+        .statusCode
+    expect(await login('ganz-neues-passwort')).toBe(200)
+    expect(await login('anderes-passwort-2')).toBe(401)
+  })
+
+  it.each([
+    ['Anmeldung', 'POST', '/api/auth/login'],
+    ['Kontolöschung', 'DELETE', '/api/me'],
+  ] as const)(
+    'lässt eine %s mit dem alten Passwort nicht mehr zu, wenn gleichzeitig ein Link eingelöst wird',
+    async (_name, method, url) => {
+      const u = await registerUser(ctx.app)
+      await ctx.app.inject({ method: 'POST', url: '/api/auth/password-reset/request', payload: { email: u.email } })
+      const responses = await whileAccountIsLocked(u.id, [
+        async () => {
+          const payload = { token: resetToken(ctx.mailer.sent[0]?.text), password: 'ganz-neues-passwort' }
+          return ctx.app.inject({ method: 'POST', url: '/api/auth/password-reset/confirm', payload })
+        },
+        async () => {
+          const { password } = u.body
+          const payload = method === 'POST' ? { email: u.email, password } : { password }
+          return ctx.app.inject({ method, url, headers: { cookie: u.cookie }, payload })
+        },
+      ])
+      expect(responses.map((r) => r.statusCode)).toEqual([204, 401])
+      expect(await ctx.db.selectFrom('user_session').select('user_id').execute()).toEqual([])
+      expect(await ctx.db.selectFrom('app_user').select('id').execute()).toEqual([{ id: u.id }])
+    },
+  )
+
+  it('nimmt einen abgelaufenen Link nicht mehr an', async () => {
+    const u = await registerUser(ctx.app)
+    await ctx.app.inject({ method: 'POST', url: '/api/auth/password-reset/request', payload: { email: u.email } })
+    await ctx.db
+      .updateTable('password_reset')
+      .set({ expires_at: hoursFromNow(-0.01) })
+      .execute()
+    const res = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/password-reset/confirm',
+      payload: { token: resetToken(ctx.mailer.sent[0]?.text), password: 'ganz-neues-passwort' },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.code).toBe('invalid_token')
   })
 
   it('redet in der Passwort-Mail niemanden mit dem selbst gewählten Namen an', async () => {
@@ -409,5 +468,18 @@ describe('Passwort vergessen', () => {
     })
     expect(res.statusCode).toBe(204)
     expect(ctx.mailer.sent).toHaveLength(0)
+  })
+})
+
+describe('Mit https', () => {
+  const secure = useTestApp({ env: { PUBLIC_URL: 'https://helfer.example.org' } })
+
+  it('schickt das Sitzungs-Cookie nur über verschlüsselte Verbindungen', async () => {
+    const res = await secure.app.inject({ method: 'POST', url: '/api/auth/register', payload: registerBody() })
+    expect(res.cookies.find((c) => c.name === 'roa_session')).toMatchObject({
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    })
   })
 })

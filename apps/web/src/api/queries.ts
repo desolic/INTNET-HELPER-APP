@@ -1,7 +1,7 @@
 import { type Query, type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { del as deleteStored } from 'idb-keyval'
 import { currentPushEndpoint, disablePushOnDevice, reportPushState } from '../pwa/push'
-import { del, get, patch, post, put } from './client'
+import { ApiRequestError, del, get, patch, post, put } from './client'
 import type { Area, AvailabilitySlot, Festival, Me, MyAssignment, Shift, TestNotificationResult } from './types'
 
 /** Schlüssel aller Abfragen an einer Stelle, damit Invalidierungen nichts übersehen. */
@@ -56,6 +56,30 @@ function replaceAccount(qc: QueryClient, user: Me | null): void {
   qc.setQueryData(qk.me, user)
   forgetPersonalData(qc)
   otherTabs?.postMessage('account-changed')
+}
+
+const accountId = (qc: QueryClient) => qc.getQueryData<Me | null>(qk.me)?.id
+
+/**
+ * Übernimmt die Antwort auf eine Änderung an den eigenen Daten. `account` ist das Konto, für das sie gilt: Ist
+ * inzwischen ein anderes angemeldet, gehört die Antwort nicht mehr hierher.
+ * Eine noch laufende Abfrage derselben Daten kann den Stand vor dem Speichern tragen und zeigte ihn wieder an.
+ */
+function storeOwn<T>(qc: QueryClient, account: string | undefined, queryKey: readonly string[], data: T): void {
+  if (!account || accountId(qc) !== account) return
+  void qc.cancelQueries({ queryKey, exact: true })
+  qc.setQueryData(queryKey, data)
+}
+
+/**
+ * Lädt eigene Daten direkt vor dem Speichern. Wechselt dabei das Konto (in einem anderen Tab), bricht das Speichern ab:
+ * Die Anfrage liefe schon mit der Sitzung der anderen Person und überschriebe deren Daten.
+ */
+async function loadBeforeSaving<T>(qc: QueryClient, load: () => Promise<T>): Promise<T> {
+  const account = accountId(qc)
+  const saved = await load()
+  if (accountId(qc) !== account) throw new ApiRequestError(401, 'unauthorized')
+  return saved
 }
 
 /** Nach dem Anmelden oder Registrieren */
@@ -144,24 +168,21 @@ export function useQr(enabled = true) {
     queryKey: qk.qr,
     queryFn: async () => (await get<{ payload: string }>('/me/qr')).payload,
     enabled,
-    // Der Code ändert sich nur beim Erneuern. Er bleibt im Offline-Speicher, damit er ohne Empfang angezeigt wird.
-    staleTime: 24 * 60 * 60_000,
+    // Bleibt im Offline-Speicher, damit der Code ohne Empfang angezeigt wird. Trotzdem bei jedem Öffnen nachladen: Auf
+    // einem anderen Gerät erneuert, gilt der gespeicherte nicht mehr.
     gcTime: Number.POSITIVE_INFINITY,
   })
 }
 
+const fetchAvailability = async () => (await get<{ slots: AvailabilitySlot[] }>('/me/availability')).slots
+const fetchPreferences = async () => (await get<{ areaIds: number[] }>('/me/preferences')).areaIds
+
 export function useAvailability() {
-  return useQuery({
-    queryKey: qk.availability,
-    queryFn: async () => (await get<{ slots: AvailabilitySlot[] }>('/me/availability')).slots,
-  })
+  return useQuery({ queryKey: qk.availability, queryFn: fetchAvailability })
 }
 
 export function usePreferences() {
-  return useQuery({
-    queryKey: qk.preferences,
-    queryFn: async () => (await get<{ areaIds: number[] }>('/me/preferences')).areaIds,
-  })
+  return useQuery({ queryKey: qk.preferences, queryFn: fetchPreferences })
 }
 
 export function useLogin() {
@@ -221,11 +242,7 @@ export function useUpdateProfile() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (input: Record<string, unknown>) => patch<{ user: Me }>('/me', input),
-    onSuccess: (data) => {
-      // Eine noch laufende Abfrage des Kontos kann den Stand vor dem Speichern tragen und zeigte ihn wieder an.
-      void qc.cancelQueries({ queryKey: qk.me, exact: true })
-      qc.setQueryData(qk.me, data.user)
-    },
+    onSuccess: (data) => storeOwn(qc, data.user.id, qk.me, data.user),
   })
 }
 
@@ -262,19 +279,30 @@ export function useDeleteAccount() {
   })
 }
 
+/**
+ * Speichert Änderungen an der Verfügbarkeit. Der Server ersetzt beim Speichern die ganze Liste, und die angezeigte kann
+ * veraltet sein (Offline-Speicher, zweites Gerät). Deshalb zuerst seinen Stand holen und `change` darauf anwenden.
+ */
 export function useSaveAvailability() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (slots: AvailabilitySlot[]) => put<{ slots: AvailabilitySlot[] }>('/me/availability', { slots }),
-    onSuccess: (data) => qc.setQueryData(qk.availability, data.slots),
+    mutationFn: async (change: (saved: AvailabilitySlot[]) => AvailabilitySlot[]) =>
+      put<{ slots: AvailabilitySlot[] }>('/me/availability', {
+        slots: change(await loadBeforeSaving(qc, fetchAvailability)),
+      }),
+    onMutate: () => accountId(qc),
+    onSuccess: (data, _change, account) => storeOwn(qc, account, qk.availability, data.slots),
   })
 }
 
+/** Speichert Änderungen an den Wunschbereichen, wie useSaveAvailability. */
 export function useSavePreferences() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (areaIds: number[]) => put<{ areaIds: number[] }>('/me/preferences', { areaIds }),
-    onSuccess: (data) => qc.setQueryData(qk.preferences, data.areaIds),
+    mutationFn: async (change: (saved: number[]) => number[]) =>
+      put<{ areaIds: number[] }>('/me/preferences', { areaIds: change(await loadBeforeSaving(qc, fetchPreferences)) }),
+    onMutate: () => accountId(qc),
+    onSuccess: (data, _change, account) => storeOwn(qc, account, qk.preferences, data.areaIds),
   })
 }
 
@@ -282,6 +310,7 @@ export function useRotateQr() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: () => post<{ payload: string }>('/me/qr/rotate'),
-    onSuccess: (data) => qc.setQueryData(qk.qr, data.payload),
+    onMutate: () => accountId(qc),
+    onSuccess: (data, _input, account) => storeOwn(qc, account, qk.qr, data.payload),
   })
 }

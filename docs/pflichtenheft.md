@@ -86,7 +86,12 @@ die Schnittstelle unter `/api`. HTTPS ist Voraussetzung für Service Worker und 
   Abgerufene Daten (eigene Schichten, QR-Code, Schichtplan, Profil) liegen in IndexedDB und werden offline angezeigt.
   Eingaben brauchen eine Verbindung: Eintragen, Austragen, Profil ändern und Abmelden werden offline nicht
   vorgemerkt. Ob Eingaben offline möglich sein sollen, ist offen (Lastenheft, offener Punkt 24).
-  Scheitert das Nachladen, bleiben die zuletzt geladenen Daten erhalten, auch nach einem Neustart der App.
+  Scheitert das Nachladen, bleiben die zuletzt geladenen Daten erhalten, auch nach einem Neustart der App. Startet die
+  App ohne Netz, lädt sie nach, sobald das Gerät wieder online ist. Fehlen Daten ganz, sagt sie, dass die Verbindung
+  fehlt. Mehrere offene Tabs teilen sich den Speicher: Je Abfrage bleibt der neuere Stand.
+  Bei Wunschbereichen und Verfügbarkeit ersetzt der Server beim Speichern die ganze Liste. Die App holt deshalb direkt
+  vorher seinen Stand und ändert darin nur, was die Person geändert hat. Sonst löschte sie, was auf einem anderen Gerät
+  dazukam.
   Bei jedem Kontowechsel (Anmelden, Abmelden, Konto löschen, Ende der Sitzung auf dem Server) löscht die App den
   Speicher und die persönlichen Daten, auch in anderen offenen Tabs.
   Grenze: Der Speicher wird gedrosselt geschrieben. Die App schreibt zusätzlich sofort, wenn sie in den Hintergrund
@@ -115,10 +120,11 @@ Ziel: Jede Schicht-Info erreicht die Person, zuerst per Push, sonst per E-Mail.
    verhindert doppelte Einträge. Überholte Nachrichten laufen ab: Erinnerungen mit dem Schichtbeginn, Nachrichten zu
    Einteilungen mit dem Schichtende, die Test-Benachrichtigung nach einer Stunde.
 2. **Zustellung.** Der Server übernimmt fällige Zeilen einzeln und sperrt sie für 5 Minuten, damit zwei
-   Serverprozesse dieselbe Zeile nicht doppelt zustellen. Notfall-Einteilungen kommen zuerst an die Reihe, danach
-   Nachrichten, für die noch kein Push versucht wurde, dann Wiederholungen von E-Mails. Ein Durchgang übernimmt
-   höchstens 30 Sekunden lang neue Zeilen. Danach beginnt sofort der nächste und plant dabei auch neue Erinnerungen,
-   auch wenn sich hinter einem hängenden Mailserver E-Mails stauen.
+   Serverprozesse dieselbe Zeile nicht doppelt zustellen. Zuerst kommen Nachrichten an die Reihe, für die noch kein Push
+   versucht wurde, danach die übrigen fälligen E-Mails: Wiederholungen und die erste E-Mail nach Ablauf der
+   Bestätigungsfrist. In beiden Gruppen haben Notfall-Einteilungen Vorrang. Ein Durchgang übernimmt höchstens 30
+   Sekunden lang neue Zeilen. Danach beginnt sofort der nächste und plant dabei auch neue Erinnerungen, auch wenn sich
+   hinter einem hängenden Mailserver E-Mails stauen.
 3. **Push zuerst.** Die Nachricht geht per Web Push an alle Geräte der Person, auf denen Push eingeschaltet ist
    (VAPID nach RFC 8292, Verschlüsselung nach RFC 8291). Der Inhalt ist für den Push-Dienst nicht lesbar.
 4. **Empfangsbestätigung.** Der Service Worker auf dem Gerät bestätigt jede Nachricht beim Server
@@ -127,10 +133,10 @@ Ziel: Jede Schicht-Info erreicht die Person, zuerst per Push, sonst per E-Mail.
    Trifft die Bestätigung erst zwischen zwei Mailversuchen ein, entfällt die E-Mail, außer bei `always` und `urgent`.
 5. **E-Mail.** Wann eine E-Mail rausgeht, zeigt die Tabelle unten. Der Server prüft die Gründe in dieser Reihenfolge.
    Scheitert der Versand vorübergehend, wiederholt ihn der Server nach 1, 5, 15, 30 und dann alle 60 Minuten, höchstens
-   aber nach einem Viertel der Restzeit bis zum Ablauf (mindestens nach 1 Minute). Das geht so bis zum Ablauf der
-   Nachricht. Nachrichten ohne Ablauf gibt er nach 6 Versuchen auf, ebenso eine E-Mail, die der Mailserver wiederholt
-   ganz bekommen, aber nicht bestätigt hat: Sie kann jedes Mal angekommen sein. Als endgültig gescheitert gilt nur eine
-   Ablehnung des Empfängers oder des Inhalts, nicht eine abgelehnte Anmeldung am Mailserver.
+   aber nach einem Viertel der Restzeit bis zum Schichtbeginn, danach bis zum Ablauf der Nachricht (mindestens nach 1
+   Minute). Das geht so bis zum Ablauf. Nachrichten ohne Ablauf gibt er nach 6 Versuchen auf, ebenso eine E-Mail, die
+   der Mailserver wiederholt ganz bekommen, aber nicht bestätigt hat: Sie kann jedes Mal angekommen sein. Als endgültig
+   gescheitert gilt nur eine Ablehnung des Empfängers oder des Inhalts, nicht eine abgelehnte Anmeldung am Mailserver.
 6. **Aufräumen.** Erledigte Benachrichtigungen werden nach 90 Tagen gelöscht.
 
 | Grund für die E-Mail | Bedingung                                                                                                                                       |
@@ -156,6 +162,9 @@ Mit der Verwaltung durch die Orga kommen noch dazu:
   Zeit oder wenn es für die neue Zeit schon einmal eine Erinnerung gab.
 - **Ereignisse absichern.** Ein Ereignis wie „Einteilung angelegt“ entsteht nach dem Speichern und liegt bis zum Eintrag
   in `notification` nur im Arbeitsspeicher. Beendet sich der Server genau dazwischen, fehlt die Nachricht.
+- **Push nicht hinter E-Mails warten lassen.** Der Server stellt eine Nachricht nach der anderen zu. Antwortet der
+  Mailserver nicht, wartet der Push einer Nachricht, bis die Zeitlimits der E-Mails davor abgelaufen sind (Abschnitt 9).
+  Bei Erinnerungen fällt das kaum ins Gewicht, bei Notfall-Einteilungen schon.
 
 **Push-Abos:**
 
@@ -168,11 +177,12 @@ Mit der Verwaltung durch die Orga kommen noch dazu:
 - Meldet ein Push-Dienst ein Abo als erloschen (404, 410), löscht der Server es. Lehnt ein Dienst ein Abo fünfmal
   seit dem letzten Erfolg ab, während ein anderes Abo desselben Dienstes seit der ersten Ablehnung Erfolg hatte, löscht
   er es ebenfalls. Vorübergehende Fehler (429, 5xx, Netzwerk) zählen dabei nicht.
-- Lehnt der Server ein Abo endgültig ab (Push-Dienst nicht zugelassen oder Push nicht eingerichtet), meldet die App es
-  im Browser wieder ab.
-- Bekannte Grenze: Meldet ein Push-Dienst ein Abo als erloschen, liefert der Browser es aber weiter, trägt die App
-  dieselbe Adresse beim nächsten Start wieder ein und zeigt Push als eingeschaltet. Die Nachricht kommt dann jedes Mal
-  per E-Mail. Für Firefox ist so ein Fall in Mozilla-Bug 1486010 gemeldet (offen, unbestätigt).
+- Der Server merkt sich ein so gelöschtes Abo 90 Tage lang als Hash über Adresse und Schlüssel (`push_endpoint_gone`)
+  und nimmt es nicht wieder an. Sonst trüge die App ein erloschenes Abo, das der Browser weiter ausgibt, bei jedem
+  Start neu ein und zeigte Push als eingeschaltet. Für Firefox ist so ein Fall in Mozilla-Bug 1486010 gemeldet (offen,
+  unbestätigt).
+- Lehnt der Server ein Abo endgültig ab (Abo erloschen, Push-Dienst nicht zugelassen oder Push nicht eingerichtet),
+  meldet die App es im Browser ab und zeigt Push als ausgeschaltet.
 
 **Format der Nachricht je Push-Dienst:**
 
@@ -223,7 +233,7 @@ Die Tests liegen in `apps/server/test` (Server) und `apps/web/e2e` (Ende-zu-Ende
 | LH-F-70 bis -76 | offen     | Besucherteil. Tabellen für Bühnen, Auftritte, Bars, Öffnungszeiten und Getränke sind angelegt, die Seiten sind Platzhalter.                                         |                                            |
 | LH-F-80 bis -82 | offen     | Ansicht der Bereichsleitung (Platzhalter)                                                                                                                           |                                            |
 | LH-F-90 bis -95 | offen     | Verwaltung durch die Orga (Platzhalter). Die Datenbank kennt mehrere Festivaljahre, genau eines ist aktiv.                                                          |                                            |
-| LH-NF-01        | teilweise | PWA mit Installationshinweis und Safe Areas. Geprüft in der Emulation „iPhone 13“ und „Pixel 7“, nicht auf echten Geräten.                                          | `helper-flow.spec.ts`, `safe-area.spec.ts` |
+| LH-NF-01        | teilweise | PWA mit Installationshinweis und Safe Areas. Beides nur in der Emulation „Pixel 7“ geprüft, nicht auf echten Geräten.                                               | `account.spec.ts`, `safe-area.spec.ts`     |
 | LH-NF-02        | teilweise | Lesen offline, Eingaben nur mit Verbindung (Abschnitt 4.2)                                                                                                          | `helper-flow.spec.ts`                      |
 | LH-NF-03        | offen     | Lasttest steht aus                                                                                                                                                  |                                            |
 | LH-NF-04        | teilweise | Siehe Abschnitt 8                                                                                                                                                   | `me.test.ts`                               |
@@ -246,7 +256,7 @@ Vorbereitet ist: Eine Einteilung trägt ihre Herkunft (`self`, `proposal`, `emer
 
 ## 7. Datenmodell
 
-PostgreSQL, Zeitangaben als `timestamptz`. Die Migrationen `0001` bis `0003` legen diese Tabellen an:
+PostgreSQL, Zeitangaben als `timestamptz`. Die Migrationen `0001` bis `0004` legen diese Tabellen an:
 
 | Tabelle                                               | Inhalt                                                                                                                      | Genutzt    |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------- |
@@ -259,6 +269,7 @@ PostgreSQL, Zeitangaben als `timestamptz`. Die Migrationen `0001` bis `0003` leg
 | `availability`                                        | Verfügbarkeit je Zeitfenster für Festival, Aufbau, Abbau                                                                    | ja         |
 | `notification`                                        | Ausgang der Benachrichtigungen mit Ergebnis für Push und E-Mail (Abschnitt 4.4)                                             | ja         |
 | `push_subscription`, `push_delivery`                  | Push-Abo je Gerät; je Benachrichtigung und Gerät eine Zustellung mit Status und Zeitpunkt der Bestätigung                   | ja         |
+| `push_endpoint_gone`                                  | Hashes erloschener Push-Abos, 90 Tage lang (Abschnitt 4.4)                                                                  | ja         |
 | `scan_event`                                          | Check-in und Schichtende                                                                                                    | noch nicht |
 | `news`, `info_page`                                   | News mit Zielgruppe, Infoseiten für Besucher und Helfer                                                                     | noch nicht |
 | `stage`, `performance`, `bar`, `bar_opening`, `drink` | Bühnen, Auftritte, Bars, Öffnungszeiten, Getränkekarte                                                                      | noch nicht |
@@ -273,7 +284,9 @@ Für Personalschlüssel, Einteilungsvorschläge, Gutscheine und Chat gibt es noc
 - Sitzung als Cookie (`HttpOnly`, `SameSite=Lax`, mit HTTPS `Secure`), Laufzeit 180 Tage. Sie verlängert sich bei
   Nutzung, höchstens einmal je Stunde, Datenbank und Cookie zusammen. Die Datenbank speichert nur den Hash des
   Sitzungs-Tokens.
-- Ein neues Passwort beendet die Sitzungen auf anderen Geräten und entwertet alle offenen Links zum Zurücksetzen.
+- Ein neues Passwort beendet die Sitzungen auf anderen Geräten und entwertet alle offenen Links zum Zurücksetzen. Eine
+  Anmeldung, ein Passwortwechsel oder eine Kontolöschung mit dem alten Passwort scheitert auch dann, wenn die Anfrage
+  gleichzeitig läuft. Ein Push-Abo trägt der Server nur ein, wenn die Sitzung in dem Moment noch gilt.
 - Schreibende Anfragen nur vom eigenen Origin und nur als JSON. Sicherheits-Header mit Content Security Policy.
 - Anfragegrenzen für Anmeldung, Registrierung, Passwort-Links, Push und Test-Benachrichtigung. Ohne Anmeldung zählen
   sie je IP-Adresse, mit Anmeldung je Konto. Hinter einem Proxy vertraut der Server dessen Angabe der Client-Adresse
@@ -292,7 +305,8 @@ Für Personalschlüssel, Einteilungsvorschläge, Gutscheine und Chat gibt es noc
 
 - Verzeichnis der Verarbeitungstätigkeiten, Rechtsgrundlagen, Texte für Datenschutzhinweis und Impressum
 - Vertrag zur Auftragsverarbeitung zwischen Verein und Auftragnehmer (Art. 28 DSGVO)
-- Löschkonzept (Lastenheft, offener Punkt 10). Bisher festgelegt: Benachrichtigungen 90 Tage.
+- Löschkonzept (Lastenheft, offener Punkt 10). Bisher festgelegt: Benachrichtigungen und Hashes
+  erloschener Push-Abos 90 Tage.
 - Schutz der Telefonnummern (LH-NF-04): Heute sieht jede Person nur ihre eigene. Die Regeln für Bereichsleitung und
   Orga kommen mit deren Ansichten.
 - E-Mail-Adresse bei der Registrierung bestätigen lassen. Bisher wird sie nicht geprüft.
@@ -315,7 +329,8 @@ sind offen. Die Dateien für Caddy und Docker gibt es noch nicht.
 - `PUBLIC_URL`: die öffentliche HTTPS-Adresse. Daran hängen Cookie, Origin-Prüfung und Links in E-Mails.
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`: Schlüssel und Kontakt für Web Push. Die Schlüssel nach dem
   Start nicht mehr ändern, sonst werden alle Push-Abos ungültig. Der Server muss die Push-Dienste über HTTPS erreichen.
-  Er prüft beim Start, ob beide Schlüssel zusammengehören, und startet sonst nicht.
+  Er prüft beim Start, ob beide Schlüssel da sind und zusammengehören, und startet sonst nicht. Ohne beide läuft er
+  ohne Push.
 - `SMTP_URL`, `MAIL_FROM`: Mailversand. Ohne `SMTP_URL` schreibt der Server Mails nur ins Log.
 - `TRUST_PROXY`: Adresse des Reverse Proxy.
 
@@ -325,6 +340,8 @@ sind offen. Die Dateien für Caddy und Docker gibt es noch nicht.
   Bei hängendem Mailserver kann das über eine Minute dauern (Push bis 15 Sekunden, dazu die Zeitlimits für E-Mails
   unten). Die Stoppfrist in Docker entsprechend setzen. Endet der Prozess vorher, holt der nächste die Nachricht nach
   Ablauf der Sperre von 5 Minuten nach. Push oder E-Mail können dann doppelt ankommen.
+  Anfragen, die beim Beenden laufen, beantwortet der Server noch. Nach 5 Sekunden trennt er alle Verbindungen, die dann
+  noch offen sind.
 - Ein Zugriffsprotokoll des Reverse Proxy ohne den Abfrageteil der Adresse führen, sonst stehen dort die Links zum
   Zurücksetzen des Passworts.
 - Alle Personen abmelden: `delete from user_session` in der Datenbank, bei Bedarf auch `delete from push_subscription`.
@@ -357,17 +374,20 @@ Grundlage sind die Abnahmekriterien in Lastenheft Abschnitt 8. Der Testplan für
   durch Attrappen ersetzt. Die Verschlüsselung der Push-Nachricht wird mit einem echten Entschlüsselungslauf geprüft.
 - Gemeinsamer Code und Web-App: Vitest (`packages/shared/src`, `apps/web/src`).
 - Ende-zu-Ende: Playwright gegen den gebauten Server mit Testdaten (`apps/web/e2e`), Profile „iPhone 13“ (WebKit),
-  „Pixel 7“ (Chromium) und „push“ (Chromium mit erlaubten Mitteilungen). Geprüft werden der Ablauf für Helfer
-  einschließlich Offline-Anzeige und Neustart bei nicht erreichbarem Server, Abmelden mit und ohne Verbindung, die Safe
-  Areas und der Push-Empfang im Service Worker. Nur im Profil „Pixel 7“: Kontowechsel über zwei Tabs samt
-  Offline-Speicher, eine vom Server beendete Sitzung, die Statusmeldung zu Push und der Installationshinweis.
+  „Pixel 7“ (Chromium) und „push“ (Chromium mit erlaubten Mitteilungen). Auf „iPhone 13“ und „Pixel 7“ laufen der
+  Ablauf für Helfer mit Verbindung und das Abmelden mit und ohne Verbindung. Nur im Profil „Pixel 7“: Offline-Anzeige,
+  Nachladen nach einem Start ohne Netz, Neustart bei nicht erreichbarem Server, Safe Areas, Kontowechsel über zwei Tabs
+  samt Offline-Speicher, eine vom Server beendete Sitzung, die Statusmeldung zu Push und der Installationshinweis. Nur
+  im Profil „push“: Empfang und Anzeige im Service Worker und die Push-Einstellungen bei erlaubten Mitteilungen.
 - Befehle: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm --filter @roa/web e2e` (siehe README).
-- Letzter Lauf am 23.12.2026: Lint und Typprüfung ohne Fehler, 368 Tests bestanden (gemeinsamer Code 9, Web-App 148,
-  Server 211). Ende-zu-Ende 14 bestanden in den Profilen „Pixel 7“ und „push“. Das Profil „iPhone 13“ (WebKit) lief an
+- Letzter Lauf am 23.12.2026: Lint und Typprüfung ohne Fehler, 469 Tests bestanden (gemeinsamer Code 9, Web-App 225,
+  Server 235). Ende-zu-Ende 14 bestanden in den Profilen „Pixel 7“ und „push“. Das Profil „iPhone 13“ (WebKit) lief an
   diesem Tag nicht, zuletzt am 21.12.2026.
 - Eine Prüfung der Benachrichtigungen im Dezember 2026 ergab 31 Befunde zu Sicherheit, Zustellung und Web-App. Eine
   zweite, unabhängige Prüfung hat 27 davon als behoben bestätigt und 4 als teilweise behoben. Sie fand rund 50 weitere
-  Punkte, auch in den Korrekturen selbst. Diese sind eingearbeitet und wurden danach noch einmal unabhängig geprüft.
+  Punkte, auch in den Korrekturen selbst. Drei weitere Durchgänge haben die Korrekturen geprüft und noch einmal rund 30
+  meist kleinere Punkte gefunden. Alle bestätigten Punkte sind behoben, außer den in Abschnitt 4.4 als offen genannten
+  und einem kurzen Anzeigefehler bei der Zahl der Geräte im Profil.
 
 **Nicht durch Tests abgedeckt:**
 

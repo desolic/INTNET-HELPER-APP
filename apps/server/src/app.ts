@@ -27,6 +27,12 @@ declare module 'fastify' {
   }
 }
 
+/**
+ * So lange dürfen Verbindungen beim Beenden noch offen bleiben. Kürzer als die 10 Sekunden, nach denen Docker einen
+ * Container ohne eigene Einstellung hart beendet.
+ */
+const CLOSE_CONNECTIONS_AFTER_MS = 5000
+
 export interface AppOptions {
   config: Config
   db: Database
@@ -66,6 +72,21 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       app.notificationJobs = startNotificationJobs(app)
     })
   }
+  let closing = false
+  app.addHook('onSend', async (_request, reply) => {
+    // Fastify schließt unbenutzte Verbindungen nur einmal zu Beginn. Eine Verbindung, über die in dem Moment noch eine
+    // Anfrage lief, bliebe danach offen und hielte das Beenden über eine Minute auf. Mit diesem Header schließt Node sie,
+    // sobald die Antwort vollständig gesendet ist.
+    if (closing) reply.header('connection', 'close')
+  })
+  app.addHook('preClose', async () => {
+    closing = true
+    // Übrig bleiben Verbindungen ohne vollständige Anfrage, Antworten, die schon vorher begonnen haben, und Anfragen,
+    // deren Bearbeitung länger dauert (z. B. bei einem langsamen Mailserver). Darauf wartet der Server nicht unbegrenzt.
+    const timer = setTimeout(() => app.server.closeAllConnections(), CLOSE_CONNECTIONS_AFTER_MS)
+    app.server.once('close', () => clearTimeout(timer))
+    timer.unref()
+  })
   app.addHook('onClose', async () => {
     await app.notificationJobs.stop()
     mailer.close?.()

@@ -5,7 +5,7 @@ import { del as deleteStored } from 'idb-keyval'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { currentPushEndpoint, disablePushOnDevice, reportPushState } from '../pwa/push'
-import { ApiRequestError, del, get, patch, post } from './client'
+import { ApiRequestError, del, get, patch, post, put } from './client'
 import {
   OFFLINE_CACHE_KEY,
   qk,
@@ -15,7 +15,11 @@ import {
   useLogin,
   useLogout,
   useMe,
+  useQr,
   useRegister,
+  useRotateQr,
+  useSaveAvailability,
+  useSavePreferences,
   useUpdateProfile,
 } from './queries'
 
@@ -29,6 +33,7 @@ vi.mock('./client', async (importOriginal) => ({
   get: vi.fn(),
   post: vi.fn(),
   patch: vi.fn(),
+  put: vi.fn(),
   del: vi.fn(),
 }))
 vi.mock('idb-keyval', () => ({ del: vi.fn() }))
@@ -75,6 +80,7 @@ beforeEach(() => {
   vi.mocked(get).mockReset()
   vi.mocked(post).mockReset()
   vi.mocked(patch).mockReset()
+  vi.mocked(put).mockReset()
   vi.mocked(del).mockReset()
   vi.mocked(deleteStored).mockReset().mockResolvedValue(undefined)
   vi.mocked(reportPushState).mockReset()
@@ -383,5 +389,110 @@ describe('useUpdateProfile', () => {
     await new Promise((resolve) => setTimeout(resolve))
 
     expect(qc.getQueryData(qk.me)).toMatchObject({ phone: '+49 000 2' })
+  })
+})
+
+/** Alle Änderungen, deren Antwort die App ohne neues Laden übernimmt */
+const useChanges = () => ({
+  phone: useUpdateProfile(),
+  qr: useRotateQr(),
+  preferences: useSavePreferences(),
+  availability: useSaveAvailability(),
+})
+
+describe('Antwort auf eine Änderung an den eigenen Daten', () => {
+  const SLOT = { kind: 'festival' as const, startsAt: '2027-08-13T10:00:00.000Z', endsAt: '2027-08-13T12:00:00.000Z' }
+  type Changes = ReturnType<typeof useChanges>
+  const CASES: [string, readonly string[], (changes: Changes) => Promise<unknown>, unknown, unknown][] = [
+    [
+      'Meine Daten',
+      qk.me,
+      (c) => c.phone.mutateAsync({ phone: '+49 000 2' }),
+      { user: { ...ME, phone: '+49 000 2' } },
+      { ...ME, phone: '+49 000 2' },
+    ],
+    ['QR-Code', qk.qr, (c) => c.qr.mutateAsync(), { payload: 'neuer-code' }, 'neuer-code'],
+    [
+      'Wunschbereiche',
+      qk.preferences,
+      (c) => c.preferences.mutateAsync((saved) => [...saved, 1]),
+      { areaIds: [1] },
+      [1],
+    ],
+    [
+      'Verfügbarkeit',
+      qk.availability,
+      (c) => c.availability.mutateAsync((saved) => [...saved, SLOT]),
+      { slots: [SLOT] },
+      [SLOT],
+    ],
+  ]
+
+  it.each(CASES)('%s: steht sofort da', async (_name, key, change, response, stored) => {
+    const { qc, wrapper } = setup()
+    for (const send of [post, put, patch]) vi.mocked(send).mockResolvedValue(response)
+    vi.mocked(get).mockResolvedValue({ areaIds: [], slots: [] })
+    const { result } = renderHook(useChanges, { wrapper })
+
+    await change(result.current)
+
+    expect(qc.getQueryData(key)).toEqual(stored)
+  })
+
+  it.each(CASES)('%s: landet nicht bei einem inzwischen anderen Konto', async (_name, key, change, response) => {
+    const { qc, wrapper } = setup()
+    const answer = deferred<unknown>()
+    for (const send of [post, put, patch]) vi.mocked(send).mockReturnValue(answer.promise)
+    vi.mocked(get).mockResolvedValue({ areaIds: [], slots: [] })
+    const { result } = renderHook(useChanges, { wrapper })
+
+    const done = change(result.current)
+    await vi.waitFor(() => expect([post, put, patch].flatMap((send) => vi.mocked(send).mock.calls)).toHaveLength(1))
+    // Ein anderer Tab hat das Konto gewechselt, dieser hat es schon übernommen.
+    qc.setQueryData(qk.me, OTHER)
+    qc.removeQueries({ queryKey: ['me'], predicate: (query) => query.queryKey.length > 1 })
+    answer.resolve(response)
+    await done
+
+    expect(qc.getQueryData(qk.me)).toEqual(OTHER)
+    if (key !== qk.me) expect(qc.getQueryData(key)).toBeUndefined()
+  })
+})
+
+describe('Kontowechsel, während vor dem Speichern noch geladen wird', () => {
+  it.each([
+    ['Wunschbereiche', (c: ReturnType<typeof useChanges>) => c.preferences.mutateAsync((saved) => [...saved, 1])],
+    ['Verfügbarkeit', (c: ReturnType<typeof useChanges>) => c.availability.mutateAsync((saved) => saved)],
+  ])('%s: überschreibt nicht die Daten des anderen Kontos', async (_name, change) => {
+    const { qc, wrapper } = setup()
+    const answer = deferred<unknown>()
+    vi.mocked(get).mockReturnValue(answer.promise)
+    const { result } = renderHook(useChanges, { wrapper })
+
+    const done = change(result.current)
+    await vi.waitFor(() => expect(get).toHaveBeenCalled())
+    qc.setQueryData(qk.me, OTHER)
+    answer.resolve({ areaIds: [2], slots: [] })
+
+    await expect(done).rejects.toThrow('unauthorized')
+    expect(put).not.toHaveBeenCalled()
+  })
+})
+
+describe('useQr', () => {
+  it('zeigt den gespeicherten Code sofort und lädt trotzdem nach, weil ihn ein anderes Gerät erneuert haben kann', async () => {
+    const { wrapper } = setup()
+    vi.mocked(get).mockResolvedValue({ payload: 'auf-einem-anderen-geraet-erneuert' })
+    const { result } = renderHook(() => useQr(), { wrapper })
+    expect(result.current.data).toBe('code-des-ersten-kontos')
+    await vi.waitFor(() => expect(result.current.data).toBe('auf-einem-anderen-geraet-erneuert'))
+  })
+
+  it('behält den gespeicherten Code ohne Verbindung', async () => {
+    const { wrapper } = setup()
+    vi.mocked(get).mockRejectedValue(new ApiRequestError(0, 'network'))
+    const { result } = renderHook(() => useQr(), { wrapper })
+    await vi.waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.data).toBe('code-des-ersten-kontos')
   })
 })

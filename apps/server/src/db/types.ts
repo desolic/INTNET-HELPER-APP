@@ -178,6 +178,11 @@ export interface PushDelivery {
   subscription_id: string | null;
 }
 
+export interface PushEndpointGone {
+  subscription_hash: string;
+  gone_at: Generated<string>;
+}
+
 export interface PushSubscription {
   auth: string;
   consecutive_unacked: Generated<number>;
@@ -271,6 +276,7 @@ export interface DB {
   password_reset: PasswordReset;
   performance: Performance;
   push_delivery: PushDelivery;
+  push_endpoint_gone: PushEndpointGone;
   push_subscription: PushSubscription;
   scan_event: ScanEvent;
   shift: Shift;

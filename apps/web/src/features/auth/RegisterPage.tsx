@@ -3,7 +3,7 @@ import { type FormEvent, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { useAreas, useRegister } from '../../api/queries'
-import { Button, Card, ErrorMessage, Field, fieldError, Page } from '../../components/ui'
+import { Button, Card, ErrorMessage, Field, fieldError, NotLoaded, Page } from '../../components/ui'
 
 const thisYear = new Date().getFullYear()
 
@@ -118,6 +118,12 @@ export function RegisterPage() {
           </Field>
         </Card>
 
+        {!areas.data && (
+          <Card>
+            <h2>{t('fields.preferredAreas')}</h2>
+            <NotLoaded query={areas} />
+          </Card>
+        )}
         {areas.data && areas.data.length > 0 && (
           <Card>
             <fieldset style={{ border: 0, padding: 0, margin: 0 }}>

@@ -7,7 +7,7 @@ import {
 } from '@roa/shared'
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
-import { endSession, rateLimitKeyByUser, requireUser, SESSION_COOKIE } from '../../lib/auth.js'
+import { clearSessionCookie, rateLimitKeyByUser, requireUser, SESSION_COOKIE } from '../../lib/auth.js'
 import { hashPassword, randomToken, sha256, verifyPassword } from '../../lib/crypto.js'
 import { ApiError } from '../../lib/errors.js'
 import { getActiveFestival, requireActiveFestival } from '../../lib/festival.js'
@@ -64,11 +64,16 @@ const routes: FastifyPluginAsync = async (app) => {
     const current = request.cookies[SESSION_COOKIE]
     await app.db.transaction().execute(async (trx) => {
       // Das Konto zuerst, wie beim Einlösen eines Links (auth/routes.ts), damit sich beide nicht gegenseitig sperren.
-      await trx
+      // Nur, wenn das geprüfte Passwort noch gilt: Sonst ersetzte jemand mit dem alten Passwort das neue, das gerade
+      // über einen Link gesetzt wurde.
+      const changed = await trx
         .updateTable('app_user')
         .set({ password_hash: passwordHash, updated_at: new Date().toISOString() })
         .where('id', '=', user.id)
-        .execute()
+        .where('password_hash', '=', row.password_hash)
+        .returning('id')
+        .executeTakeFirst()
+      if (!changed) throw new ApiError(401, 'invalid_credentials')
       // Offene Links zum Zurücksetzen entwerten: Wer einen davon abgefangen hat, könnte das neue Passwort sonst ersetzen.
       await trx.deleteFrom('password_reset').where('user_id', '=', user.id).where('used_at', 'is', null).execute()
       // Andere Geräte abmelden, das aktuelle bleibt angemeldet.
@@ -92,8 +97,15 @@ const routes: FastifyPluginAsync = async (app) => {
       .where('id', '=', user.id)
       .executeTakeFirstOrThrow()
     if (!(await verifyPassword(row.password_hash, password))) throw new ApiError(401, 'invalid_credentials')
-    await endSession(app, request, reply)
-    await app.db.deleteFrom('app_user').where('id', '=', user.id).execute()
+    // Nur mit dem Passwort, das noch gilt, wie beim Passwortwechsel. Die Sitzungen löscht die Datenbank mit.
+    const deleted = await app.db
+      .deleteFrom('app_user')
+      .where('id', '=', user.id)
+      .where('password_hash', '=', row.password_hash)
+      .returning('id')
+      .executeTakeFirst()
+    if (!deleted) throw new ApiError(401, 'invalid_credentials')
+    clearSessionCookie(reply)
     return reply.status(204).send()
   })
 

@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { sql } from 'kysely'
 import { z } from 'zod'
-import { rateLimitKeyByUser, requireUser } from '../../lib/auth.js'
+import { holdSession, rateLimitKeyByUser, requireUser } from '../../lib/auth.js'
 import { ApiError } from '../../lib/errors.js'
 import { isAllowedPushEndpoint } from '../../lib/push.js'
 import { parse } from '../../lib/validate.js'
@@ -75,12 +75,17 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!app.pushTransport) throw new ApiError(409, 'push_not_configured')
     const input = parse(subscribeSchema, request.body)
     checkEndpoint(input.subscription.endpoint)
-    await saveSubscription(app.db, user.id, {
-      endpoint: input.subscription.endpoint,
-      p256dh: input.subscription.keys.p256dh,
-      auth: input.subscription.keys.auth,
-      installationId: input.installationId,
-    })
+    await saveSubscription(
+      app.db,
+      user.id,
+      {
+        endpoint: input.subscription.endpoint,
+        p256dh: input.subscription.keys.p256dh,
+        auth: input.subscription.keys.auth,
+        installationId: input.installationId,
+      },
+      (trx) => holdSession(trx, request),
+    )
     return reply.status(204).send()
   })
 
@@ -149,12 +154,17 @@ const routes: FastifyPluginAsync = async (app) => {
       .where('user_id', '=', user.id)
       .executeTakeFirst()
     if (!old?.installation_id) throw new ApiError(404, 'not_found')
-    await saveSubscription(app.db, user.id, {
-      endpoint: input.subscription.endpoint,
-      p256dh: input.subscription.keys.p256dh,
-      auth: input.subscription.keys.auth,
-      installationId: old.installation_id,
-    })
+    await saveSubscription(
+      app.db,
+      user.id,
+      {
+        endpoint: input.subscription.endpoint,
+        p256dh: input.subscription.keys.p256dh,
+        auth: input.subscription.keys.auth,
+        installationId: old.installation_id,
+      },
+      (trx) => holdSession(trx, request),
+    )
     return reply.status(204).send()
   })
 

@@ -1,6 +1,6 @@
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify'
 import { sql } from 'kysely'
-import { afterAll, beforeEach } from 'vitest'
+import { afterAll, beforeEach, expect, vi } from 'vitest'
 import { buildApp } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
 import { createDb, type Database } from '../src/db/index.js'
@@ -145,6 +145,16 @@ export function sessionCookie(res: LightMyRequestResponse): string {
   const c = res.cookies.find((x) => x.name === 'roa_session')
   if (!c) throw new Error('Kein Sitzungs-Cookie gesetzt')
   return `roa_session=${c.value}`
+}
+
+/** Wartet, bis so viele andere Verbindungen an einer Sperre hängen. */
+export async function waitForLocks(db: Database, count = 1): Promise<void> {
+  await vi.waitFor(async () => {
+    const { rows } = await sql<{ n: number }>`
+      select count(distinct l.pid)::int as n from pg_locks l join pg_stat_activity a using (pid)
+      where not l.granted and a.datname = current_database()`.execute(db)
+    expect(rows[0]?.n).toBe(count)
+  })
 }
 
 /** Registriert eine Person über die API und gibt Cookie und ID zurück. */

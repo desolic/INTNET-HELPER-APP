@@ -18,9 +18,18 @@ import {
   acknowledgeDelivery,
   DELETE_AFTER_REJECTIONS,
   markMissedDeliveries,
+  saveSubscription,
   UNRELIABLE_AFTER,
 } from '../src/modules/push/service.js'
-import { createArea, createFestival, createShift, hoursFromNow, registerUser, useTestApp } from './helpers.js'
+import {
+  createArea,
+  createFestival,
+  createShift,
+  hoursFromNow,
+  registerUser,
+  useTestApp,
+  waitForLocks,
+} from './helpers.js'
 import { ACCEPTED, ackIdOf, addDevice, createFakePush } from './push-fake.js'
 
 const push = createFakePush()
@@ -489,31 +498,69 @@ describe('Push zuerst, E-Mail als Ersatz (LH-F-52)', () => {
     expect((await notifications())[0]).toMatchObject({ email_result: 'sent', email_reason: 'urgent' })
   })
 
-  it('hält die Frist ein, wenn beim Speichern des Push-Ergebnisses nur die Antwort der Datenbank verloren geht', async () => {
-    const { user } = await setup()
-    await addDevice(ctx.db, user.id)
-    await scheduleShiftReminders(ctx.db, 120)
-    // Die Änderung ist gespeichert, danach bricht die Verbindung ab. Alles Weitere läuft wieder.
-    const lost = new Set<unknown>()
+  /**
+   * Stellt zu, während das Speichern des Push-Ergebnisses einmal scheitert: `before` nichts gespeichert, `after`
+   * gespeichert, aber die Antwort ging verloren. Alles Weitere läuft wieder.
+   */
+  async function deliverWithBrokenPushResult(moment: 'before' | 'after') {
+    const affected = new Set<unknown>()
     let failed = false
+    const breakConnection = () => {
+      failed = true
+      throw new Error('Connection terminated unexpectedly')
+    }
     const db = ctx.db.withPlugin({
       transformQuery: ({ node, queryId }) => {
-        if (!failed && JSON.stringify(node).includes('"ack_deadline_at"')) lost.add(queryId)
+        if (!failed && JSON.stringify(node).includes('"ack_deadline_at"')) {
+          if (moment === 'before') breakConnection()
+          affected.add(queryId)
+        }
         return node
       },
       transformResult: async ({ queryId, result }) => {
-        if (lost.has(queryId) && !failed) {
-          failed = true
-          throw new Error('Connection terminated unexpectedly')
-        }
+        if (affected.has(queryId) && !failed) breakConnection()
         return result
       },
     })
     await processDueNotifications({ ...notifyDeps(ctx.app), db, log: () => {} })
     expect(failed).toBe(true)
+  }
+
+  it('hält die Frist ein, wenn beim Speichern des Push-Ergebnisses nur die Antwort der Datenbank verloren geht', async () => {
+    const { user } = await setup()
+    await addDevice(ctx.db, user.id)
+    await scheduleShiftReminders(ctx.db, 120)
+    await deliverWithBrokenPushResult('after')
     const [n] = await notifications()
     expect(n).toMatchObject({ push_result: 'sent', email_reason: null, done_at: null })
     expect(minutesUntil(n?.next_attempt_at)).toBeCloseTo(10, 0)
+  })
+
+  it('wiederholt die E-Mail nach einer Minute, wenn nur die Antwort der Datenbank verloren geht', async () => {
+    // Ohne Gerät mit Push wartet die Zeile auf keine Bestätigung, also auch nicht auf das Ende der Sperrfrist.
+    await setup()
+    await scheduleShiftReminders(ctx.db, 120)
+    await deliverWithBrokenPushResult('after')
+    const [n] = await notifications()
+    expect(n).toMatchObject({ push_result: 'no_subscription', email_reason: 'push_not_accepted', done_at: null })
+    expect(minutesUntil(n?.next_attempt_at)).toBeCloseTo(1, 0)
+  })
+
+  it('schickt einen schon bestätigten Push nicht noch einmal, wenn sein Ergebnis nicht gespeichert wurde', async () => {
+    const { user } = await setup()
+    await addDevice(ctx.db, user.id)
+    push.respond(async (_target, request) => {
+      await acknowledgeDelivery(ctx.db, ackIdOf({ request }))
+      return ACCEPTED
+    })
+    await scheduleShiftReminders(ctx.db, 120)
+    await deliverWithBrokenPushResult('before')
+    expect((await notifications())[0]).toMatchObject({ push_result: null, done_at: null })
+    await makeDue()
+    await deliverDue()
+    expect(push.calls).toHaveLength(1)
+    expect(ctx.mailer.sent).toHaveLength(0)
+    expect((await notifications())[0]).toMatchObject({ push_result: 'sent', email_result: 'not_needed' })
   })
 
   it('wartet nicht erneut, wenn die Uhr des Servers hinter der Uhr der Datenbank liegt', async () => {
@@ -602,6 +649,57 @@ describe('Push zuerst, E-Mail als Ersatz (LH-F-52)', () => {
     expect(ctx.mailer.sent).toHaveLength(1)
     const [n] = await notifications()
     expect(n).toMatchObject({ push_result: 'sent', email_result: 'sent', email_reason: 'push_unreliable' })
+  })
+
+  it('zählt verpasste Zustellungen, ohne sich mit einer Abmeldung im selben Moment zu sperren', async () => {
+    const { user } = await setup()
+    const { user: other } = await setup()
+    const device = await addDevice(ctx.db, user.id)
+    await addDevice(ctx.db, other.id)
+    await enqueueNotification(ctx.db, { userId: user.id, kind: 'test' })
+    await enqueueNotification(ctx.db, { userId: other.id, kind: 'test' })
+    await deliverDue()
+    await passAckDeadline()
+    let counting: Promise<number> | undefined
+    let logout: Promise<{ statusCode: number }> | undefined
+    // Das Zählen hält bei der zweiten Person kurz an. In diesem Moment meldet sich die erste ab.
+    await ctx.db.transaction().execute(async (trx) => {
+      await trx
+        .selectFrom('push_delivery')
+        .select('push_delivery.id')
+        .innerJoin('notification', 'notification.id', 'push_delivery.notification_id')
+        .where('notification.user_id', '=', other.id)
+        .forUpdate()
+        .execute()
+      counting = markMissedDeliveries(ctx.db)
+      await waitForLocks(ctx.db, 1)
+      const payload = { pushEndpoint: device.endpoint }
+      logout = ctx.app
+        .inject({ method: 'POST', url: '/api/auth/logout', headers: { cookie: user.cookie }, payload })
+        .then((res) => res)
+      await waitForLocks(ctx.db, 2)
+    })
+    expect((await logout)?.statusCode).toBe(204)
+    expect(await counting).toBe(2)
+    const left = await ctx.db.selectFrom('push_subscription').select(['user_id', 'consecutive_unacked']).execute()
+    expect(left).toEqual([{ user_id: other.id, consecutive_unacked: 1 }])
+  })
+
+  it('zählt Zustellungen an ein gerade geändertes Abo erst beim nächsten Durchgang', async () => {
+    const { user } = await setup()
+    const device = await addDevice(ctx.db, user.id)
+    await enqueueNotification(ctx.db, { userId: user.id, kind: 'test' })
+    await deliverDue()
+    await passAckDeadline()
+    let first: Promise<number> | undefined
+    await ctx.db.transaction().execute(async (trx) => {
+      await trx.selectFrom('push_subscription').select('id').where('id', '=', device.id).forUpdate().execute()
+      first = markMissedDeliveries(ctx.db)
+      // Wartete es auf die Sperre, käme es hier nie zurück.
+      await Promise.race([first, new Promise((resolve) => setTimeout(resolve, 1000))])
+    })
+    expect(await first).toBe(0)
+    expect(await markMissedDeliveries(ctx.db)).toBe(1)
   })
 
   it('stellt nach zwei unbestätigten Nachrichten hintereinander auf sofortige E-Mail um', async () => {
@@ -783,6 +881,11 @@ describe('Push zuerst, E-Mail als Ersatz (LH-F-52)', () => {
     // Beide Geräte wurden in jedem Lauf wirklich angesprochen.
     expect(push.calls.filter((c) => c.target.endpoint === working.endpoint)).toHaveLength(DELETE_AFTER_REJECTIONS)
     expect(push.calls.filter((c) => c.target.endpoint === broken.endpoint)).toHaveLength(DELETE_AFTER_REJECTIONS)
+    // Der Browser gibt das Abo weiter aus. Trüge die App es wieder ein, begänne alles von vorn.
+    const keys = { p256dh: broken.p256dh, auth: broken.auth, installationId: crypto.randomUUID() }
+    await expect(saveSubscription(ctx.db, user.id, { endpoint: broken.endpoint, ...keys })).rejects.toThrow(
+      'push_endpoint_gone',
+    )
   })
 
   it('behält abgelehnte Abos, wenn der Dienst alle Geräte ablehnt, auch nach einem Erfolg von vor der Störung', async () => {
@@ -1014,6 +1117,38 @@ describe('Push zuerst, E-Mail als Ersatz (LH-F-52)', () => {
     expect(await waitWith(3 * 24 * 60)).toBeCloseTo(60, 1)
   })
 
+  it('verkürzt den Abstand bei einer Notfall-Einteilung nach der Zeit bis zum Schichtbeginn', async () => {
+    // Die Nachricht gilt bis zum Schichtende, nützt aber vor allem vor dem Beginn.
+    const { user, assignment } = await setup({ startsInHours: 1 / 3 })
+    const snapshot = await loadShiftSnapshot(ctx.db, assignment.id)
+    if (!snapshot) throw new Error('Einteilung fehlt')
+    const { status: _status, userId: _userId, ...data } = snapshot
+    await enqueueNotification(ctx.db, {
+      userId: user.id,
+      kind: 'assignment_added',
+      data: { ...data, source: 'emergency' },
+      expiresAt: data.endsAt,
+    })
+    const fail = async (attempts: number) => {
+      await ctx.db
+        .updateTable('notification')
+        .set({ attempts, next_attempt_at: hoursFromNow(-1) })
+        .execute()
+      ctx.mailer.failNext(mailServerDown())
+      await deliverDue()
+      return minutesUntil((await notifications())[0]?.next_attempt_at)
+    }
+    // 20 Minuten bis zum Beginn: Der vierte Versuch käme nach dem Plan erst 15 Minuten nach dem dritten.
+    expect(await fail(2)).toBeCloseTo(5, 0)
+    // Hat die Schicht begonnen, zählt wieder der Ablauf: Bis zum Schichtende sind es noch 110 Minuten.
+    const started = { ...data, startsAt: hoursFromNow(-1 / 6), source: 'emergency' }
+    await ctx.db
+      .updateTable('notification')
+      .set({ data: JSON.stringify(started), expires_at: hoursFromNow(11 / 6) })
+      .execute()
+    expect(await fail(4)).toBeCloseTo(27.5, 0)
+  })
+
   it('gibt eine E-Mail nicht auf, solange die Benachrichtigung noch gilt', async () => {
     // Der Mailserver war über Nacht weg, die Schicht ist erst in drei Tagen.
     const { user } = await setup({ startsInHours: 72 })
@@ -1243,6 +1378,32 @@ describe('Push zuerst, E-Mail als Ersatz (LH-F-52)', () => {
     expect(subjects[4]).toMatch(/^Du bist für eine Schicht eingeteilt/)
   })
 
+  it('versucht den Push neuer Nachrichten vor Wiederholungen von Notfall-E-Mails', async () => {
+    const { user, assignment } = await setup({ startsInHours: 24 })
+    const snapshot = await loadShiftSnapshot(ctx.db, assignment.id)
+    if (!snapshot) throw new Error('Einteilung fehlt')
+    const { status: _status, userId: _userId, ...data } = snapshot
+    const emergency = {
+      userId: user.id,
+      kind: 'assignment_added' as const,
+      data: { ...data, source: 'emergency' as const },
+    }
+    // Ihr Push ist raus, der Mailserver war gestört.
+    await enqueueNotification(ctx.db, emergency)
+    await ctx.db
+      .updateTable('notification')
+      .set({ push_result: 'sent', email_reason: 'urgent', attempts: 3, next_attempt_at: hoursFromNow(-1) })
+      .execute()
+    await enqueueNotification(ctx.db, { userId: user.id, kind: 'test' })
+    await enqueueNotification(ctx.db, emergency)
+    expect(await deliverDue()).toBe(3)
+    expect(ctx.mailer.sent.map((m) => m.subject.split(':')[0])).toEqual([
+      'Dringend',
+      'Test-Benachrichtigung der Helfer-App',
+      'Dringend',
+    ])
+  })
+
   it('löscht erledigte Benachrichtigungen nach der Aufbewahrungsfrist', async () => {
     const { user } = await setup()
     const old = await enqueueNotification(ctx.db, { userId: user.id, kind: 'test' })
@@ -1258,7 +1419,17 @@ describe('Push zuerst, E-Mail als Ersatz (LH-F-52)', () => {
       .set({ done_at: sql<string>`now() - interval '10 days'` })
       .where('id', '=', recent ?? '')
       .execute()
+    const daysAgo = (days: number) => sql<string>`now() - make_interval(days => ${days})`
+    await ctx.db
+      .insertInto('push_endpoint_gone')
+      .values([
+        { subscription_hash: 'alt', gone_at: daysAgo(100) },
+        { subscription_hash: 'neu', gone_at: daysAgo(10) },
+      ])
+      .execute()
     expect(await deleteOldNotifications(ctx.db)).toBe(1)
+    const gone = await ctx.db.selectFrom('push_endpoint_gone').select('subscription_hash').execute()
+    expect(gone).toEqual([{ subscription_hash: 'neu' }])
     const ids = (await notifications()).map((n) => n.id).sort()
     expect(ids).toEqual([recent, open].sort())
   })
@@ -1744,12 +1915,13 @@ describe('Hintergrundarbeit', () => {
 
   it('wartet auf den nächsten Takt, wenn nichts fällig ist', async () => {
     // Jeder Durchgang räumt hier auf, daran lassen sie sich zählen.
-    const cleanup = vi.spyOn(ctx.db, 'deleteFrom')
+    const deletes = vi.spyOn(ctx.db, 'deleteFrom')
+    const passes = () => deletes.mock.calls.filter(([table]) => table === 'notification').length
     const jobs = startNotificationJobs(ctx.app, { tickMs: 3600_000, cleanupEveryMs: 0 })
     try {
-      await vi.waitFor(() => expect(cleanup).toHaveBeenCalled(), { timeout: 3000 })
+      await vi.waitFor(() => expect(passes()).toBeGreaterThan(0), { timeout: 3000 })
       await new Promise((r) => setTimeout(r, 200))
-      expect(cleanup).toHaveBeenCalledTimes(1)
+      expect(passes()).toBe(1)
     } finally {
       await jobs.stop()
     }

@@ -23,8 +23,8 @@ import { type EmailReason, type NotificationKind, renderNotification, type Shift
  *    zum Warten reicht oder die Person im Profil „immer auch per E-Mail“ gewählt hat (LH-F-52). Die Gründe stehen in
  *    content.ts.
  * 4. Scheitert die E-Mail vorübergehend, folgt ein neuer Versuch mit wachsendem Abstand, solange die Benachrichtigung
- *    gilt und die Mail nicht vielleicht schon mehrfach angekommen ist. Bestätigt das Gerät in der Zwischenzeit doch noch, entfällt die E-Mail, außer die Person wollte sie ohnehin
- *    oder es ist eine Notfall-Einteilung.
+ *    gilt und die Mail nicht vielleicht schon mehrfach angekommen ist. Bestätigt das Gerät in der Zwischenzeit doch
+ *    noch, entfällt die E-Mail, außer die Person wollte sie ohnehin oder es ist eine Notfall-Einteilung.
  *
  * Wer zustellt, übernimmt immer nur eine Zeile mit einer kurzen Sperrfrist (lease) und stellt sie zu, bevor er die
  * nächste übernimmt. Die Sperrfrist beginnt also erst, wenn die Zeile an der Reihe ist. So stellen auch mehrere
@@ -32,7 +32,8 @@ import { type EmailReason, type NotificationKind, renderNotification, type Shift
  * Der Push ist auf 15 Sekunden begrenzt (lib/push.ts). Bei der E-Mail begrenzen die Zeitlimits in lib/mailer.ts den
  * Verbindungsaufbau und den Leerlauf, eine feste Obergrenze für die ganze Mail gibt es nicht.
  * Dauert eine Zeile doch länger als die Sperrfrist oder stürzt ein Prozess mitten im Versand ab, versucht es ein
- * anderer Prozess nach Ablauf der Sperrfrist erneut. Push oder Mail können dann doppelt ankommen.
+ * anderer Prozess nach Ablauf der Sperrfrist erneut. Push oder Mail können dann doppelt ankommen. Dasselbe gilt, wenn
+ * die Datenbank genau zwischen dem Versand und dem Speichern des Ergebnisses ausfällt.
  */
 
 export interface NotifyDeps {
@@ -157,8 +158,12 @@ export async function scheduleShiftReminders(db: Database, leadMinutes: number):
   return Number(result.numAffectedRows ?? 0)
 }
 
-/** Löscht erledigte Benachrichtigungen nach Ablauf der Frist. */
+/** Löscht erledigte Benachrichtigungen und die Hashes erloschener Push-Abos nach Ablauf der Frist. */
 export async function deleteOldNotifications(db: Database, days = RETENTION_DAYS): Promise<number> {
+  await db
+    .deleteFrom('push_endpoint_gone')
+    .where('gone_at', '<', sql<string>`now() - make_interval(days => ${days})`)
+    .execute()
   const result = await db
     .deleteFrom('notification')
     .where('done_at', '<', sql<string>`now() - make_interval(days => ${days})`)
@@ -181,9 +186,9 @@ interface ClaimedRow {
 
 /**
  * Übernimmt die nächste fällige Benachrichtigung mit Sperrfrist. Mit `id` nur diese eine.
- * Notfall-Einteilungen (LH-F-26) kommen zuerst, damit sie nicht hinter einem Stau anderer Nachrichten warten.
- * Die Bedingung dafür entspricht isUrgent(). Danach kommen Nachrichten, für die noch kein Push versucht wurde: Bei
- * gestörtem Mailserver warten sie sonst hinter den Wiederholungen der Mails.
+ * Zuerst kommen Nachrichten, für die noch kein Push versucht wurde: Bei gestörtem Mailserver warten sie sonst hinter den
+ * Wiederholungen der Mails. In beiden Gruppen haben Notfall-Einteilungen (LH-F-26) Vorrang, damit sie nicht hinter einem
+ * Stau anderer Nachrichten warten. Die Bedingung dafür entspricht isUrgent().
  */
 async function claimNext(db: Database, id?: string): Promise<ClaimedRow | null> {
   const { rows } = await sql<ClaimedRow>`
@@ -192,7 +197,7 @@ async function claimNext(db: Database, id?: string): Promise<ClaimedRow | null> 
     where id = (
       select id from notification
       where done_at is null and next_attempt_at <= now() ${id ? sql`and id = ${id}` : sql``}
-      order by (kind = 'assignment_added' and data->>'source' = 'emergency') desc, (push_result is null) desc,
+      order by (push_result is null) desc, (kind = 'assignment_added' and data->>'source' = 'emergency') desc,
         next_attempt_at
       limit 1
       for update skip locked
@@ -266,12 +271,24 @@ function maybeDeliveredOftenEnough(row: ClaimedRow, err: unknown): boolean {
 }
 
 /**
- * Plant den nächsten Versuch. Der Abstand wächst nach RETRY_MINUTES, beträgt aber höchstens ein Viertel der Zeit bis
- * zum Ablauf (mindestens eine Minute). Sonst läge der nächste Versuch kurz vor oder erst nach dem Ablauf, obwohl der
- * Mailserver vielleicht längst wieder läuft. Es zählt die Uhr der Datenbank, weil auch claimNext() sie nutzt.
+ * Bis wann eine Nachricht nützt, in Millisekunden: bis zum Schichtbeginn. Hat die Schicht schon begonnen, zählt nur der
+ * Ablauf. Ohne beides unbegrenzt.
+ */
+function usefulUntil(row: ClaimedRow, startsAt: unknown): number {
+  const expires = row.expires_at ? new Date(row.expires_at).getTime() : Number.POSITIVE_INFINITY
+  const starts = typeof startsAt === 'string' ? new Date(startsAt).getTime() : 0
+  return starts > Date.now() ? Math.min(starts, expires) : expires
+}
+
+/**
+ * Plant den nächsten Versuch. Der Abstand wächst nach RETRY_MINUTES, beträgt aber höchstens ein Viertel der Zeit, die
+ * die Nachricht noch nützt (mindestens eine Minute). Sonst läge der nächste Versuch kurz vor oder erst nach dem
+ * Schichtbeginn, obwohl der Mailserver vielleicht längst wieder läuft. Es zählt die Uhr der Datenbank, weil auch
+ * claimNext() sie nutzt.
  *
- * Steht in der Datenbank ein anderes Push-Ergebnis als hier bekannt, bleibt die Zeile, wie sie ist: Dann wurde das
- * Ergebnis noch gespeichert, nur die Antwort ging verloren. next_attempt_at steht schon auf der Bestätigungsfrist.
+ * Wartet die Zeile in der Datenbank schon auf die Bestätigung, obwohl das Push-Ergebnis hier nicht bekannt ist, bleibt
+ * sie, wie sie ist: Dann wurde das Ergebnis noch gespeichert, nur die Antwort ging verloren, und next_attempt_at steht
+ * auf der Bestätigungsfrist. Steht der Grund für die E-Mail schon fest, wartet sie auf nichts.
  */
 async function retryLater(
   db: Database,
@@ -279,11 +296,9 @@ async function retryLater(
   push: DeliveryResult['push'],
   err: unknown,
 ): Promise<DeliveryResult> {
-  let minutes = RETRY_MINUTES[Math.min(row.attempts, RETRY_MINUTES.length) - 1] ?? 60
-  if (row.expires_at) {
-    const left = (new Date(row.expires_at).getTime() - Date.now()) / 60_000
-    minutes = Math.min(minutes, Math.max(1, left / 4))
-  }
+  const planned = RETRY_MINUTES[Math.min(row.attempts, RETRY_MINUTES.length) - 1] ?? 60
+  const left = (usefulUntil(row, row.data.startsAt) - Date.now()) / 60_000
+  const minutes = Math.min(planned, Math.max(1, left / 4))
   await db
     .updateTable('notification')
     .set({
@@ -292,7 +307,7 @@ async function retryLater(
     })
     .where('id', '=', row.id)
     .where('done_at', 'is', null)
-    .where(sql<boolean>`push_result is not distinct from ${push}`)
+    .where(sql<boolean>`(push_result is not distinct from ${push} or email_reason is not null)`)
     .execute()
   return { push, email: 'retry' }
 }
@@ -382,14 +397,10 @@ function ackWindowMs(row: ClaimedRow, ackMinutes: number): number {
  * Zu knapp zum Warten: Bis zum Schichtbeginn oder bis zum Ablauf bleibt weniger als die Bestätigungsfrist und die Zeit
  * für die Ersatz-E-Mail. Dann gehen Push und E-Mail sofort zusammen raus. Sonst käme die E-Mail erst kurz vor oder nach
  * dem Beginn, etwa bei einer Erinnerung oder einer Einteilung wenige Minuten vorher.
- * Hat die Schicht schon begonnen, zählt nur der Ablauf.
  */
 function isShortNotice(row: ClaimedRow, data: ShiftSnapshot | Record<string, never>, ackMinutes: number): boolean {
-  const now = Date.now()
-  let end = row.expires_at ? new Date(row.expires_at).getTime() : Number.POSITIVE_INFINITY
-  const startsAt = 'startsAt' in data ? new Date(data.startsAt).getTime() : now
-  if (startsAt > now) end = Math.min(end, startsAt)
-  return end - now < ackWindowMs(row, ackMinutes) + MAIL_MARGIN_MS
+  const end = usefulUntil(row, 'startsAt' in data ? data.startsAt : null)
+  return end - Date.now() < ackWindowMs(row, ackMinutes) + MAIL_MARGIN_MS
 }
 
 /**
@@ -430,15 +441,18 @@ async function deliver(deps: NotifyDeps, row: ClaimedRow): Promise<DeliveryResul
   let reason = row.email_reason
   let acked = row.push_acked_at !== null
   if (push === null) {
-    // 1. Push, genau einmal je Benachrichtigung.
-    const result = await sendPushToUser(deps.push, row.user_id, {
-      notificationId: row.id,
-      message: content.push,
-      ...pushOptions(row, current.data),
-    }).catch((err) => {
-      deps.log(`Push für Benachrichtigung ${row.id} gescheitert`, err)
-      return { outcome: 'failed' as const, unreliable: false, ttlShortened: false }
-    })
+    // 1. Push, genau einmal je Benachrichtigung. Hat ein Gerät ihn schon bestätigt, ließ sich nach dem Versand nur das
+    // Ergebnis nicht speichern. Dann nicht noch einmal senden.
+    const result = acked
+      ? { outcome: 'sent' as const, unreliable: false, ttlShortened: false }
+      : await sendPushToUser(deps.push, row.user_id, {
+          notificationId: row.id,
+          message: content.push,
+          ...pushOptions(row, current.data),
+        }).catch((err) => {
+          deps.log(`Push für Benachrichtigung ${row.id} gescheitert`, err)
+          return { outcome: 'failed' as const, unreliable: false, ttlShortened: false }
+        })
     push = result.outcome
     if (user.notify_email === 'always') reason = 'always'
     else if (isUrgent(row)) reason = 'urgent'

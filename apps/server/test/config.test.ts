@@ -13,6 +13,14 @@ describe('Konfiguration', () => {
     expect(loadConfig(base).SMTP_URL).toBe('')
   })
 
+  it('lehnt einen einzelnen VAPID-Schlüssel ab: Der Server liefe sonst unbemerkt ohne Push', () => {
+    const message = /nur einer der beiden Schlüssel/
+    expect(() => loadConfig({ ...base, VAPID_PUBLIC_KEY: 'a' })).toThrow(message)
+    expect(() => loadConfig({ ...base, VAPID_PRIVATE_KEY: 'b', VAPID_PUBLIC_KEY: '' })).toThrow(message)
+    expect(loadConfig({ ...base, VAPID_PUBLIC_KEY: 'a', VAPID_PRIVATE_KEY: 'b' }).VAPID_PUBLIC_KEY).toBe('a')
+    expect(loadConfig(base).VAPID_PUBLIC_KEY).toBe('')
+  })
+
   it('stört sich nicht an Variablen, die der Server nicht mehr kennt', () => {
     expect(loadConfig({ ...base, SESSION_SECRET: 'kurz' })).not.toHaveProperty('SESSION_SECRET')
   })

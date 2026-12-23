@@ -123,6 +123,28 @@ export function ErrorMessage({ error }: { error: unknown }) {
   return <Alert kind="error">{text}</Alert>
 }
 
+/**
+ * Anzeige, solange Daten vom Server fehlen: Laden, oder nach einem Fehler die Meldung mit einem Knopf zum Wiederholen.
+ * Ohne Verbindung wartet die Abfrage (isPaused) und lädt danach von selbst weiter. Ein Knopf bewirkte dann nichts.
+ */
+export function NotLoaded({
+  query,
+}: {
+  query: { isPaused: boolean; isError: boolean; error: unknown; refetch: () => unknown }
+}) {
+  const { t } = useTranslation()
+  if (query.isPaused) return <Alert kind="warning">{t('app.waitsForConnection')}</Alert>
+  if (!query.isError) return <Loading />
+  return (
+    <>
+      <ErrorMessage error={query.error} />
+      <Button variant="secondary" onClick={() => void query.refetch()}>
+        {t('common.retry')}
+      </Button>
+    </>
+  )
+}
+
 /** Feldfehler aus einer Validierungsantwort des Servers für ein bestimmtes Feld. */
 export function fieldError(err: unknown, field: string): boolean {
   if (!(err instanceof ApiRequestError) || err.code !== 'validation_failed') return false

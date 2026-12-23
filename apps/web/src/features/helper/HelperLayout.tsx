@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useMe } from '../../api/queries'
-import { Card, Loading } from '../../components/ui'
+import { Card, Loading, NotLoaded } from '../../components/ui'
 import { InstallHint } from '../../pwa/InstallHint'
 
 /** Rahmen des Helferbereichs. Ohne Anmeldung ein Hinweis statt einer Weiterleitung, damit es auch offline klappt. */
@@ -9,7 +9,19 @@ export function HelperLayout() {
   const { t } = useTranslation()
   const me = useMe()
   const location = useLocation()
-  if (me.isPending) return <Loading />
+  if (me.isPending && !me.isPaused) return <Loading />
+  // Ob jemand angemeldet ist, weiß nur der Server. Ohne Antwort und ohne gespeichertes Konto also nicht „Bitte anmelden“
+  // zeigen: Die Sitzung gilt vielleicht noch.
+  if (me.data === undefined) {
+    return (
+      <section className="page">
+        <h1>{t('helper.title')}</h1>
+        <Card>
+          <NotLoaded query={me} />
+        </Card>
+      </section>
+    )
+  }
   if (!me.data) {
     const next = encodeURIComponent(location.pathname + location.search)
     return (
