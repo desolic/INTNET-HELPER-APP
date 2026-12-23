@@ -15,7 +15,7 @@ const ME = { id: '1', displayName: 'Testhelfer 1' }
 const OTHER = { id: '2', displayName: 'Testhelfer 2' }
 
 /** Stand eines Tabs: je Abfrage Daten und Zeitpunkt, zu dem sie geladen wurden */
-function tab(entries: [readonly string[], unknown, number][]) {
+function tab(entries: [readonly (string | number)[], unknown, number][]) {
   const qc = new QueryClient()
   for (const [key, data, updatedAt] of entries) qc.setQueryData(key, data, { updatedAt })
   return qc
@@ -163,5 +163,59 @@ describe('writeOfflineCache', () => {
       (query: { queryKey: string[] }) => query.queryKey,
     )
     expect(keys).toEqual([['me']])
+  })
+
+  describe('Ansicht der Bereichsleitung (LH-NF-04)', () => {
+    const LEAD = { ...ME, isOrga: false, leadAreaIds: [7] }
+    const area = (name: string) => ({
+      area: { id: 7, name },
+      shifts: [{ id: 1, assignments: [{ displayName: 'Testhelfer', phone: '+49 000 1', experience: 'geheim' }] }],
+    })
+    const hours = (n: number) => Date.now() - n * 60 * 60_000
+
+    it('bleibt mit Telefonnummern, aber ohne Angaben zur Erfahrung', async () => {
+      const qc = tab([
+        [qk.me, LEAD, hours(1)],
+        [qk.leadArea(7), area('Bar'), hours(1)],
+      ])
+      await writeOfflineCache(qc)
+      expect(restored().getQueryData(qk.leadArea(7))).toMatchObject({
+        shifts: [{ assignments: [{ phone: '+49 000 1', experience: null }] }],
+      })
+      // Die geöffnete Seite zeigt sie weiter.
+      expect(qc.getQueryData(qk.leadArea(7))).toEqual(area('Bar'))
+    })
+
+    it('verschwindet nach zwei Tagen, aus der App wie aus dem Speicher', async () => {
+      await writeOfflineCache(
+        tab([
+          [qk.me, LEAD, hours(47)],
+          [qk.leadArea(7), area('Bar'), hours(47)],
+        ]),
+      )
+      expect(store.get(OFFLINE_CACHE_KEY)).toContain('Testhelfer')
+      vi.useFakeTimers({ now: Date.now() + 2 * 60 * 60_000, toFake: ['Date'] })
+      await writeOfflineCache(tab([[qk.me, LEAD, hours(0)]]))
+      expect(store.get(OFFLINE_CACHE_KEY)).not.toContain('+49 000 1')
+      await writeOfflineCache(
+        tab([
+          [qk.me, LEAD, hours(0)],
+          [qk.leadArea(7), area('Bar'), hours(49)],
+        ]),
+      )
+      expect(store.get(OFFLINE_CACHE_KEY)).not.toContain('+49 000 1')
+      vi.useRealTimers()
+    })
+
+    it('verschwindet, wenn die Person den Bereich nicht mehr leitet', async () => {
+      await writeOfflineCache(
+        tab([
+          [qk.me, LEAD, 1],
+          [qk.leadArea(7), area('Bar'), hours(1)],
+        ]),
+      )
+      await writeOfflineCache(tab([[qk.me, { ...LEAD, leadAreaIds: [8] }, 2]]))
+      expect(store.get(OFFLINE_CACHE_KEY)).not.toContain('+49 000 1')
+    })
   })
 })

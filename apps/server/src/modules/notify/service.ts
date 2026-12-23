@@ -105,7 +105,7 @@ export async function enqueueNotification(db: Database, input: EnqueueInput): Pr
 export async function loadShiftSnapshot(
   db: Database,
   assignmentId: string,
-): Promise<(ShiftSnapshot & { status: string; userId: string }) | null> {
+): Promise<(ShiftSnapshot & { status: string; userId: string; checkedInAt: string | null }) | null> {
   const row = await db
     .selectFrom('shift_assignment as x')
     .innerJoin('shift as s', 's.id', 'x.shift_id')
@@ -114,6 +114,7 @@ export async function loadShiftSnapshot(
       'x.id as assignmentId',
       'x.status',
       'x.user_id as userId',
+      'x.checked_in_at as checkedInAt',
       's.id as shiftId',
       's.title as shiftTitle',
       's.starts_at as startsAt',
@@ -128,8 +129,9 @@ export async function loadShiftSnapshot(
 
 /**
  * Plant Erinnerungen für bestätigte Einteilungen, deren Schicht in den nächsten `leadMinutes` beginnt.
- * Keine Erinnerung, wenn die Einteilung erst innerhalb dieses Zeitfensters entstand: Dann weiß die Person Bescheid,
- * und Einteilungen durch die Orga haben eine eigene Benachrichtigung.
+ * Keine Erinnerung, wenn die Person schon eingecheckt ist oder die Einteilung erst innerhalb dieses Zeitfensters entstand
+ * oder freigegeben wurde: Dann weiß die Person Bescheid, und Einteilungen durch die Orga und Freigaben haben eine eigene
+ * Benachrichtigung.
  *
  * Wird eine Schicht verschoben, gibt es für die neue Zeit eine neue Erinnerung (Schlüssel mit Startzeit), aber mit zwei
  * Ausnahmen: wenn die Einteilung jünger ist als der Vorlauf vor der neuen Zeit, und wenn die Schicht auf eine Zeit
@@ -152,7 +154,8 @@ export async function scheduleShiftReminders(db: Database, leadMinutes: number):
     where x.status = 'confirmed'
       and s.starts_at > now()
       and s.starts_at <= now() + ${lead}
-      and x.created_at <= s.starts_at - ${lead}
+      and x.checked_in_at is null
+      and greatest(x.created_at, x.decided_at) <= s.starts_at - ${lead}
     on conflict (dedupe_key) do nothing
   `.execute(db)
   return Number(result.numAffectedRows ?? 0)
@@ -342,6 +345,7 @@ async function currentData(
   if (row.kind === 'shift_reminder') {
     const now = await loadShiftSnapshot(db, stored.assignmentId)
     if (now?.status !== 'confirmed' || now.userId !== row.user_id) return { skip: 'assignment_inactive' }
+    if (now.checkedInAt) return { skip: 'checked_in' }
     // Schicht verschoben: Für die neue Zeit gibt es eine eigene Erinnerung.
     if (new Date(now.startsAt).getTime() !== new Date(stored.startsAt).getTime()) return { skip: 'shift_moved' }
     return { data: now }

@@ -52,7 +52,7 @@ test('Abmelden ohne Verbindung lässt das Konto angemeldet und zeigt eine Meldun
 
   // Auch nach neuem Laden kennt der Server keine Sitzung mehr.
   await page.goto('/helfer')
-  await expect(page.getByText('Für den Helferbereich brauchst du ein Konto.')).toBeVisible()
+  await expect(page.getByText('Dafür brauchst du ein Konto.')).toBeVisible()
 })
 
 test('Anmelden mit einem Rücksprungziel, das der Browser als fremde Adresse liest, bleibt in der App', async ({

@@ -112,7 +112,8 @@ const routes: FastifyPluginAsync = async (app) => {
   // Datenauskunft zum Herunterladen (gedacht für DSGVO Art. 15 und 20). Sie enthält Profil, Wunschbereiche,
   // Verfügbarkeit, Einteilungen, Sitzungen, Push-Abos und Benachrichtigungen samt Zustellungen je Gerät.
   // Nicht enthalten sind: Passwort-Hash, QR-Token, Zeitpunkt der Datenschutz-Einwilligung, Anfragen zum Zurücksetzen
-  // des Passworts, Scan-Ereignisse sowie interne Zähler, Fristen und Fehlertexte der Zustellung. Von einem Push-Abo
+  // des Passworts, Scan-Ereignisse (ihre Zeiten stehen bei den Einteilungen, nach 7 Tagen sind sie gelöscht) sowie
+  // interne Zähler, Fristen und Fehlertexte der Zustellung. Von einem Push-Abo
   // steht nur der Rechnername des Push-Dienstes darin: Wer Adresse, Schlüssel oder die Kennung der App-Installation
   // kennt, könnte das Abo übernehmen oder löschen. Ob dieser Umfang Art. 15 genügt, ist nicht geprüft.
   app.get('/me/export', async (request, reply) => {

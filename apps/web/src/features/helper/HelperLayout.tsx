@@ -1,11 +1,16 @@
+import { Fragment, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useMe } from '../../api/queries'
+import type { Me } from '../../api/types'
 import { Card, Loading, NotLoaded } from '../../components/ui'
 import { InstallHint } from '../../pwa/InstallHint'
 
-/** Rahmen des Helferbereichs. Ohne Anmeldung ein Hinweis statt einer Weiterleitung, damit es auch offline klappt. */
-export function HelperLayout() {
+/**
+ * Zeigt `children` nur mit Konto. Ohne Anmeldung ein Hinweis statt einer Weiterleitung, damit es auch offline klappt.
+ * Mit einem anderen Konto baut React den Inhalt neu auf: Formulare und Anzeigen dürfen nichts vom bisherigen übernehmen.
+ */
+export function RequireAccount({ title, children }: { title: string; children: (me: Me) => ReactNode }) {
   const { t } = useTranslation()
   const me = useMe()
   const location = useLocation()
@@ -15,7 +20,7 @@ export function HelperLayout() {
   if (me.data === undefined) {
     return (
       <section className="page">
-        <h1>{t('helper.title')}</h1>
+        <h1>{title}</h1>
         <Card>
           <NotLoaded query={me} />
         </Card>
@@ -26,9 +31,9 @@ export function HelperLayout() {
     const next = encodeURIComponent(location.pathname + location.search)
     return (
       <section className="page">
-        <h1>{t('helper.title')}</h1>
+        <h1>{title}</h1>
         <Card>
-          <p>{t('helper.loginRequired')}</p>
+          <p>{t('auth.accountRequired')}</p>
           <div className="stack">
             <Link className="btn btn-primary" to={`/anmelden?next=${next}`}>
               {t('auth.loginTitle')}
@@ -41,6 +46,17 @@ export function HelperLayout() {
       </section>
     )
   }
+  return <Fragment key={me.data.id}>{children(me.data)}</Fragment>
+}
+
+/** Rahmen des Helferbereichs */
+export function HelperLayout() {
+  const { t } = useTranslation()
+  return <RequireAccount title={t('helper.title')}>{(me) => <HelperTabs me={me} />}</RequireAccount>
+}
+
+function HelperTabs({ me }: { me: Me }) {
+  const { t } = useTranslation()
   const tabs = [
     { to: '/helfer', label: t('helper.tabs.myShifts'), end: true },
     { to: '/helfer/schichten', label: t('helper.tabs.plan') },
@@ -57,22 +73,19 @@ export function HelperLayout() {
         ))}
       </nav>
       <InstallHint />
-      {(me.data.leadAreaIds.length > 0 || me.data.isOrga) && (
+      {(me.leadAreaIds.length > 0 || me.isOrga) && (
         <div className="row" style={{ marginBottom: 12 }}>
-          {me.data.leadAreaIds.length > 0 && (
-            <Link className="btn btn-secondary" to="/bereich">
-              {t('helper.leadEntry')}
-            </Link>
-          )}
-          {me.data.isOrga && (
+          <Link className="btn btn-secondary" to="/bereich">
+            {t('helper.leadEntry')}
+          </Link>
+          {me.isOrga && (
             <Link className="btn btn-secondary" to="/orga">
               {t('helper.orgaEntry')}
             </Link>
           )}
         </div>
       )}
-      {/* Mit einem anderen Konto neu aufbauen: Formulare und Anzeigen dürfen nichts vom bisherigen übernehmen. */}
-      <Outlet key={me.data.id} />
+      <Outlet />
     </>
   )
 }

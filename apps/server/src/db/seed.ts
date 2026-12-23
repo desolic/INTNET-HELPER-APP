@@ -12,6 +12,7 @@ import { migrateToLatest } from './migrator.js'
  * (LH-F-17), deshalb wird jeder 4-Stunden-Block in zwei Schichten zu je 2 Stunden mit gleicher Platzzahl geteilt.
  * Uhrzeiten, Mindestalter und alle Personen sind erfunden.
  * Aufruf: pnpm db:seed -- --reset   (löscht vorher ALLE Daten)
+ *         pnpm db:seed -- --reset --live   (Festival läuft gerade, zum Ausprobieren von Check-in und Übersicht)
  */
 
 const AREAS: { name: string; capacities: number[]; minAge?: number; description: string; meetingPoint: string }[] = [
@@ -77,16 +78,13 @@ function rng(seed: number) {
   }
 }
 
-/** Zeitpunkt am Festivaltag (0 = erster Tag) um Stunde h Ortszeit (MESZ = UTC+2 im August). */
-function at(startsOn: string, dayOffset: number, hour: number, minute = 0): string {
-  const base = new Date(`${startsOn}T00:00:00Z`)
-  base.setUTCDate(base.getUTCDate() + dayOffset)
-  base.setUTCHours(hour - 2, minute)
-  return base.toISOString()
-}
+const HOUR = 3_600_000
+
+/** Zeitpunkt am Festivaltag (0 = erster Tag) um die angegebene Stunde. `start` ist der erste Tag um 0 Uhr. */
+const at = (start: number, day: number, hour: number) => new Date(start + (day * 24 + hour) * HOUR).toISOString()
 
 /** Verteilt n Blöcke zu je 4 h ab Freitag 16 Uhr, Samstag und Sonntag ab 12 Uhr. */
-function slotsFor(n: number, startsOn: string): { start: string; end: string }[] {
+function slotsFor(n: number, festivalStart: number): { start: string; end: string }[] {
   const plan: [number, number][] = []
   const days: [number, number, number][] = [
     [0, 16, 4],
@@ -99,20 +97,33 @@ function slotsFor(n: number, startsOn: string): { start: string; end: string }[]
   return plan
     .slice(0, n)
     .sort((a, b) => a[0] - b[0] || a[1] - b[1])
-    .map(([day, hour]) => ({ start: at(startsOn, day, hour), end: at(startsOn, day, hour + 4) }))
+    .map(([day, hour]) => ({ start: at(festivalStart, day, hour), end: at(festivalStart, day, hour + 4) }))
 }
 
-async function seed(db: Database) {
-  const year = new Date().getUTCFullYear() + 1
-  const startsOn = `${year}-08-13`
+/**
+ * Beginn des ersten Festivaltags: der 13. August im nächsten Jahr. Mit `live` so, dass jetzt der Freitagabend läuft: Eine
+ * Schicht hat vor ein bis zwei Stunden begonnen, die nächste beginnt innerhalb einer Stunde. Die Uhrzeiten passen dann
+ * nicht mehr zu einem Festival.
+ */
+function festivalStart(live: boolean): number {
+  // Mitternacht nach MESZ (UTC+2)
+  if (!live) return Date.UTC(new Date().getUTCFullYear() + 1, 7, 13, -2)
+  return Math.floor(Date.now() / HOUR) * HOUR - 21 * HOUR
+}
+
+async function seed(db: Database, live: boolean) {
+  const start = festivalStart(live)
+  // Mittags, damit das Datum in jeder Zeitzone stimmt
+  const day = (n: number) => at(start, n, 12).slice(0, 10)
+  const year = Number(day(0).slice(0, 4))
   const shiftHours = MAX_SHIFT_MINUTES / 60
   const festival = await db
     .insertInto('festival')
     .values({
       year,
       name: `Römersee Open Air ${year} (Testdaten)`,
-      starts_on: startsOn,
-      ends_on: `${year}-08-15`,
+      starts_on: day(0),
+      ends_on: day(2),
       signup_opens_at: null,
       is_active: true,
     })
@@ -134,14 +145,14 @@ async function seed(db: Database) {
       })
       .returning('id')
       .executeTakeFirstOrThrow()
-    const blocks = slotsFor(a.capacities.length, startsOn)
+    const blocks = slotsFor(a.capacities.length, start)
     for (const [j, capacity] of a.capacities.entries()) {
       const block = blocks[j]
       if (!block) continue
-      for (let start = Date.parse(block.start); start < Date.parse(block.end); start += shiftHours * 3_600_000) {
+      for (let from = Date.parse(block.start); from < Date.parse(block.end); from += shiftHours * HOUR) {
         const slot = {
-          start: new Date(start).toISOString(),
-          end: new Date(start + shiftHours * 3_600_000).toISOString(),
+          start: new Date(from).toISOString(),
+          end: new Date(from + shiftHours * HOUR).toISOString(),
         }
         const first = j === 0 && slot.start === block.start
         const s = await db
@@ -253,5 +264,5 @@ if (process.argv.includes('--reset')) {
   if (rows.length)
     await sql.raw(`truncate ${rows.map((r) => `"${r.tablename}"`).join(', ')} restart identity cascade`).execute(db)
 }
-await seed(db)
+await seed(db, process.argv.includes('--live'))
 await db.destroy()

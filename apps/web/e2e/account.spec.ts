@@ -10,7 +10,7 @@ import { expect, type Page, test } from '@playwright/test'
 /** Passwort der Testkonten, wie es der Seed setzt (apps/server/src/db/seed.ts). */
 const PASSWORD = process.env.SEED_PASSWORD ?? 'testpasswort-123'
 
-const LOGIN_REQUIRED = 'Für den Helferbereich brauchst du ein Konto.'
+const LOGIN_REQUIRED = 'Dafür brauchst du ein Konto.'
 
 async function login(page: Page, email: string, next: string) {
   await page.goto(`/anmelden?next=${encodeURIComponent(next)}`)

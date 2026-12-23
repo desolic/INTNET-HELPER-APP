@@ -34,6 +34,22 @@ export function HomePage() {
         </Card>
       )}
 
+      {me.data && me.data.leadAreaIds.length > 0 && (
+        <Card>
+          <h2>{t('nav.lead')}</h2>
+          <div className="row">
+            {me.data.leadAreaIds.length === 1 && (
+              <Link className="btn btn-primary" to={`/bereich/${me.data.leadAreaIds[0]}/scannen`}>
+                {t('lead.scan.open')}
+              </Link>
+            )}
+            <Link className="btn btn-secondary" to="/bereich">
+              {t('lead.overview')}
+            </Link>
+          </div>
+        </Card>
+      )}
+
       <Card>
         <ul className="link-list">
           <li>

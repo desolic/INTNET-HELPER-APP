@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { deleteOldScans } from '../lead/queries.js'
 import { markMissedDeliveries } from '../push/service.js'
 import { deleteOldNotifications, type NotifyDeps, processDueNotifications, scheduleShiftReminders } from './service.js'
 
@@ -29,7 +30,8 @@ export function notifyDeps(app: FastifyInstance): NotifyDeps {
 
 /**
  * Hintergrundarbeit im Server-Prozess: alle 15 Sekunden unbestätigte Push-Zustellungen nach Fristablauf zählen und
- * fällige Benachrichtigungen zustellen, jede Minute Erinnerungen planen, einmal pro Stunde alte Benachrichtigungen löschen.
+ * fällige Benachrichtigungen zustellen, jede Minute Erinnerungen planen, einmal pro Stunde alte Benachrichtigungen und
+ * Scans löschen.
  * Läuft ein Durchgang noch, wird kein zweiter gestartet. Die Zustellung läuft Zeile für Zeile, neue
  * Notfall-Einteilungen zuerst (Reihenfolge siehe claimNext()): Eine solche wartet nur auf die Benachrichtigung, die
  * gerade zugestellt wird, und auf Notfall-Einteilungen vor ihr.
@@ -59,6 +61,7 @@ export function startNotificationJobs(
     if (now - lastCleanup >= cleanupEveryMs) {
       lastCleanup = now
       await deleteOldNotifications(app.db)
+      await deleteOldScans(app.db)
     }
     await markMissedDeliveries(app.db)
     const handled = await processDueNotifications(deps, { maxMs: options.passMs, shouldStop: () => stopped })

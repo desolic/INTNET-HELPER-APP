@@ -307,6 +307,11 @@ main {
   width: 100%;
 }
 
+.btn-big {
+  min-height: 56px;
+  font-size: 1.1rem;
+}
+
 .field {
   display: grid;
   gap: 4px;
@@ -572,6 +577,199 @@ select[aria-invalid="true"] {
   display: block;
 }
 
+/* Ansicht der Bereichsleitung */
+/* Mit Hinweis genauso hoch wie ohne, damit die Knöpfe darunter beim Tippen nicht wegrutschen. */
+.loaded-at {
+  border-left: 6px solid transparent;
+  color: var(--c-muted);
+  font-size: 0.875rem;
+  padding: 6px 10px;
+}
+
+.loaded-at.stale {
+  background: var(--c-warning-soft);
+  border-left-color: var(--c-warning);
+  color: var(--c-text);
+}
+
+.fold {
+  margin-bottom: 12px;
+}
+
+.fold summary {
+  min-height: 44px;
+  padding: 10px 4px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.people {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.people li {
+  border-top: 1px solid var(--c-border);
+  padding: 10px 0;
+  display: grid;
+  gap: 6px;
+}
+
+/* Telefonnummer links, Knöpfe rechts: So ruft niemand aus Versehen an. */
+.person-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.person-actions > a {
+  padding: 10px 0;
+}
+
+.person-actions > .row {
+  margin-left: auto;
+}
+
+/*
+ * Scanner: füllt den Bildschirm, ohne Kopfzeile, Navigation und Update-Hinweis, auf die man beim Halten des Handys tippen
+ * könnte. Nur die Liste unten scrollt, damit die Kamera immer sichtbar bleibt.
+ */
+body:has(.scanner) :is(.app-top, .bottom-nav, .footer-links, .skip-link) {
+  display: none;
+}
+
+main:has(.scanner) {
+  max-width: none;
+  padding: 0;
+}
+
+.scanner {
+  height: 100dvh;
+  display: grid;
+  grid-template: auto minmax(0, 11fr) minmax(0, 9fr) / minmax(0, 1fr);
+}
+
+.scanner-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--c-nav);
+  color: var(--ci-white);
+  padding: calc(var(--safe-top) + 6px) var(--pad-right) 6px var(--pad-left);
+}
+
+.scanner-bar h1 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.scanner-bar .btn,
+.scanner-restart.btn {
+  color: var(--ci-white);
+  border-color: var(--ci-white);
+}
+
+.scanner-camera {
+  position: relative;
+  background: var(--ci-black);
+  color: var(--ci-white);
+  overflow: hidden;
+}
+
+.scanner-camera video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.scanner-restart.btn {
+  position: absolute;
+  top: 8px;
+  right: var(--pad-right);
+  background: rgb(0 0 0 / 0.5);
+  font-size: 0.8rem;
+}
+
+.scanner-off {
+  padding: var(--gap) var(--pad-right) var(--gap) var(--pad-left);
+  text-align: center;
+}
+
+/* Unter dem Knopf „Kamera neu starten“ */
+.scanner-note {
+  position: absolute;
+  top: 56px;
+  margin: 0;
+  padding: 10px var(--pad-right) 10px var(--pad-left);
+  background: rgb(0 0 0 / 0.65);
+}
+
+/* Liegt über dem Kamerabild, damit ein Ergebnis nichts verschiebt. */
+.scanner-result {
+  position: absolute;
+  inset: auto 0 0;
+}
+
+.scanner-result p {
+  margin: 0;
+}
+
+.scanner-result > p {
+  background: rgb(0 0 0 / 0.65);
+  padding: 10px var(--pad-right) 10px var(--pad-left);
+  text-align: center;
+}
+
+.scan-message {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px var(--pad-right) 10px var(--pad-left);
+  color: var(--c-on-accent);
+}
+
+.scan-message strong {
+  font-size: 1.15rem;
+}
+
+.scan-message .btn {
+  color: var(--c-on-accent);
+  border-color: var(--c-on-accent);
+}
+
+.scan-message .alert {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.scan-symbol {
+  font-size: 1.8rem;
+  font-weight: 800;
+}
+
+.scan-success {
+  background: var(--c-success);
+}
+
+.scan-info {
+  background: var(--c-warning);
+}
+
+.scan-error {
+  background: var(--c-danger);
+}
+
+.scanner-list {
+  overflow-y: auto;
+  padding: 12px var(--pad-right) calc(var(--safe-bottom) + 12px) var(--pad-left);
+}
+
 .loading {
   color: var(--c-muted);
   padding: 24px 0;
@@ -679,6 +877,14 @@ dl.meta dd {
   .bottom-nav a {
     min-height: 52px;
   }
+
+  .scanner {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .scanner-bar {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Fokusrahmen für Tastaturbedienung, am Ende, damit sie alle anderen Regeln überstimmen. */
@@ -687,13 +893,16 @@ select:focus-visible,
 textarea:focus-visible,
 .btn:focus-visible,
 a:focus-visible,
+summary:focus-visible,
 .chip:has(input:focus-visible) {
   outline: 3px solid var(--c-focus);
   outline-offset: 2px;
 }
 
 .bottom-nav a:focus-visible,
-.app-header a:focus-visible {
+.app-header a:focus-visible,
+.scanner-bar a:focus-visible,
+.scanner-camera .btn:focus-visible {
   outline-color: var(--c-nav-focus);
   outline-offset: -3px;
 }

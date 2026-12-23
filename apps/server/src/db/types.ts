@@ -203,11 +203,12 @@ export interface PushSubscription {
 
 export interface ScanEvent {
   assignment_id: string | null;
+  before: Json | null;
   client_id: string;
   received_at: Generated<string>;
-  result: string;
   scanned_at: string;
   scanned_by: string | null;
+  seq: Generated<number>;
   type: string;
 }
 

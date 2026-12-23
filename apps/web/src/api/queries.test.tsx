@@ -22,6 +22,7 @@ import {
   useSavePreferences,
   useUpdateProfile,
 } from './queries'
+import { forgetScans } from './scan-queue'
 
 vi.mock('../pwa/push', () => ({
   currentPushEndpoint: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock('./client', async (importOriginal) => ({
   put: vi.fn(),
   del: vi.fn(),
 }))
+vi.mock('./scan-queue', () => ({ forgetScans: vi.fn() }))
 vi.mock('idb-keyval', () => ({ del: vi.fn() }))
 
 const ME = { id: '11111111-1111-4111-8111-111111111111', pushDeviceCount: 1 }
@@ -299,6 +301,54 @@ describe('useMe', () => {
     expect(qc.getQueryData(qk.myShifts)).toEqual([{ id: 'a1' }])
     expect(qc.getQueryData(qk.qr)).toBe('code-des-ersten-kontos')
     expect(deleteStored).not.toHaveBeenCalled()
+  })
+})
+
+describe('Rechte einer Bereichsleitung', () => {
+  it('entfernt beim Laden des Kontos Bereiche, die die Person nicht mehr leitet', async () => {
+    const { qc, wrapper } = setup()
+    qc.setQueryData(qk.leadArea(7), 'Bar')
+    qc.setQueryData(qk.leadArea(8), 'Küche')
+    vi.mocked(get).mockResolvedValue({ user: { ...ME, isOrga: false, leadAreaIds: [8] } })
+    renderHook(() => useMe({ alwaysFresh: true }), { wrapper })
+    await vi.waitFor(() => expect(qc.getQueryData(qk.leadArea(7))).toBeUndefined())
+    expect(qc.getQueryData(qk.leadArea(8))).toBe('Küche')
+  })
+
+  it('lässt der Orga alle Bereiche', async () => {
+    const { qc, wrapper } = setup()
+    qc.setQueryData(qk.leadArea(7), 'Bar')
+    const orga = { ...ME, isOrga: true, leadAreaIds: [], pushDeviceCount: 5 }
+    vi.mocked(get).mockResolvedValue({ user: orga })
+    renderHook(() => useMe({ alwaysFresh: true }), { wrapper })
+    await vi.waitFor(() => expect(qc.getQueryData(qk.me)).toEqual(orga))
+    expect(qc.getQueryData(qk.leadArea(7))).toBe('Bar')
+  })
+})
+
+describe('Wartende Scans', () => {
+  it('verschwinden beim Abmelden und Löschen des Kontos', async () => {
+    for (const [hook, input] of [
+      [useLogout, undefined],
+      [useDeleteAccount, 'passwort'],
+    ] as const) {
+      vi.mocked(forgetScans).mockClear()
+      const { wrapper } = setup()
+      const { result } = renderHook(() => (hook as () => { mutateAsync: (i: unknown) => Promise<unknown> })(), {
+        wrapper,
+      })
+      await result.current.mutateAsync(input)
+      expect(forgetScans).toHaveBeenCalledExactlyOnceWith(ME.id)
+    }
+  })
+
+  it('bleiben, wenn nur die Sitzung endet', async () => {
+    vi.mocked(forgetScans).mockClear()
+    const { qc, wrapper } = setup()
+    vi.mocked(get).mockResolvedValue({ user: null })
+    renderHook(() => useMe({ alwaysFresh: true }), { wrapper })
+    await vi.waitFor(() => expect(qc.getQueryData(qk.me)).toBeNull())
+    expect(forgetScans).not.toHaveBeenCalled()
   })
 })
 

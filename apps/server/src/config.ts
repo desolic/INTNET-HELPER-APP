@@ -44,6 +44,13 @@ const fields = z.object({
   MAIL_FROM: z.string().default('Römersee Open Air <helfer@example.org>'),
   /** Erinnerung so viele Minuten vor Schichtbeginn (LH-F-50). 0 schaltet die Erinnerung ab. */
   SHIFT_REMINDER_MINUTES: z.coerce.number().int().min(0).max(2880).default(120),
+  /** So viele Minuten vor Schichtbeginn geht der Check-in frühestens. Vorschlag, mit dem Verein abzustimmen. */
+  CHECKIN_EARLY_MINUTES: z.coerce.number().int().min(0).max(240).default(60),
+  /**
+   * So viele Minuten nach Schichtbeginn gilt als fehlend, wer nicht eingecheckt ist (Wert X in LH-F-31). Vorschlag, mit
+   * dem Verein abzustimmen.
+   */
+  CHECKIN_TOLERANCE_MINUTES: z.coerce.number().int().min(0).max(120).default(10),
   VAPID_PUBLIC_KEY: z.string().optional().default(''),
   VAPID_PRIVATE_KEY: z.string().optional().default(''),
   VAPID_SUBJECT: z.string().optional().default('mailto:helfer@example.org'),

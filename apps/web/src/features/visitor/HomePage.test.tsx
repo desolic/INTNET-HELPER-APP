@@ -15,7 +15,7 @@ vi.mock('../../api/client', async (importOriginal) => ({
 afterEach(cleanup)
 
 /** Zeigt die Startseite mit gespeicherten Schichten, angemeldet oder nicht. */
-function open(me: { id: string } | null) {
+function open(me: { id: string; leadAreaIds: number[] } | null) {
   const qc = new QueryClient()
   qc.setQueryData(qk.me, me)
   qc.setQueryData(qk.festival, null)
@@ -33,7 +33,7 @@ function open(me: { id: string } | null) {
 
 describe('Nächste Schicht auf der Startseite', () => {
   it('erscheint mit angemeldetem Konto', () => {
-    open({ id: '1' })
+    open({ id: '1', leadAreaIds: [] })
     expect(screen.queryByText('Deine nächste Schicht')).not.toBeNull()
   })
 
@@ -41,5 +41,26 @@ describe('Nächste Schicht auf der Startseite', () => {
     open(null)
     expect(screen.queryByText('Deine nächste Schicht')).toBeNull()
     expect(screen.queryByText('Mithelfen?')).not.toBeNull()
+  })
+})
+
+describe('Karte für Bereichsleitungen auf der Startseite', () => {
+  const link = (name: string) => screen.queryByRole('link', { name })?.getAttribute('href')
+
+  it('führt mit einem Bereich direkt zum Scanner', () => {
+    open({ id: '1', leadAreaIds: [7] })
+    expect(link('QR-Code scannen')).toBe('/bereich/7/scannen')
+    expect(link('Übersicht')).toBe('/bereich')
+  })
+
+  it('führt mit mehreren Bereichen zur Auswahl', () => {
+    open({ id: '1', leadAreaIds: [7, 8] })
+    expect(link('QR-Code scannen')).toBeUndefined()
+    expect(link('Übersicht')).toBe('/bereich')
+  })
+
+  it('fehlt für Helfer', () => {
+    open({ id: '1', leadAreaIds: [] })
+    expect(link('Übersicht')).toBeUndefined()
   })
 })

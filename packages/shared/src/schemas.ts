@@ -1,11 +1,13 @@
 import { z } from 'zod'
 import {
   AVAILABILITY_KINDS,
+  HELPER_QR_PATTERN,
   INFO_AUDIENCES,
   MAX_SHIFT_MINUTES,
   NEWS_AUDIENCES,
   NOTIFY_EMAIL_MODES,
   PASSWORD_MIN_LENGTH,
+  SCAN_TYPES,
   SHIFT_KINDS,
   TSHIRT_SIZES,
 } from './constants.js'
@@ -211,13 +213,29 @@ export const drinkSchema = z.object({
   sortOrder: z.number().int().min(0).max(10000).default(0),
 })
 
-/** Check-in bzw. Schichtende-Scan durch die Bereichsleitung (LH-F-30, LH-F-40). Offline erfasste Scans tragen eine clientId. */
+/** Freigabe einer Eintragung durch die Bereichsleitung (LH-F-14): freigeben, ablehnen oder mit null die Freigabe zurücknehmen. */
+export const decisionSchema = z.object({ approve: z.boolean().nullable() })
+export type DecisionInput = z.infer<typeof decisionSchema>
+
+/** Check-in bzw. Schichtende von Hand. `undo` nimmt den Eintrag zurück. */
+export const attendanceSchema = z.object({ type: z.enum(SCAN_TYPES), undo: z.boolean().default(false) })
+export type AttendanceInput = z.input<typeof attendanceSchema>
+
+/**
+ * Scan durch die Bereichsleitung (LH-F-30, LH-F-40). Ob er Check-in oder Schichtende bedeutet, entscheidet der Server.
+ */
 export const scanSchema = z.object({
+  /** Kennung des Scans vom Gerät. Mit derselben Kennung zählt ein wiederholt gesendeter Scan nur einmal. */
   clientId: z.uuid(),
-  qrPayload: z.string().min(1).max(200),
-  type: z.enum(['check_in', 'check_out']),
+  /** Konto, das gescannt hat. Hat sich inzwischen jemand anderes angemeldet, zählt der Scan nicht für diese Person. */
+  accountId: z.uuid(),
+  qrPayload: z.string().regex(HELPER_QR_PATTERN),
   areaId: z.number().int().positive(),
-  scannedAt: isoDateTime,
+  /**
+   * Alter des Scans beim Absenden, höchstens ein Tag. Ohne Verbindung sendet die App ihn später. Kein Zeitpunkt, weil die
+   * Uhr des Geräts falsch gehen kann.
+   */
+  ageSeconds: z.number().int().min(0).max(86_400),
 })
 export type ScanInput = z.infer<typeof scanSchema>
 

@@ -1,8 +1,26 @@
-import { type Query, type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { AttendanceInput } from '@roa/shared'
+import {
+  type Query,
+  type QueryClient,
+  type QueryKey,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { del as deleteStored } from 'idb-keyval'
 import { currentPushEndpoint, disablePushOnDevice, reportPushState } from '../pwa/push'
 import { ApiRequestError, del, get, patch, post, put } from './client'
-import type { Area, AvailabilitySlot, Festival, Me, MyAssignment, Shift, TestNotificationResult } from './types'
+import { forgetScans } from './scan-queue'
+import type {
+  Area,
+  AvailabilitySlot,
+  Festival,
+  LeadArea,
+  Me,
+  MyAssignment,
+  Shift,
+  TestNotificationResult,
+} from './types'
 
 /** Schlüssel aller Abfragen an einer Stelle, damit Invalidierungen nichts übersehen. */
 export const qk = {
@@ -14,6 +32,7 @@ export const qk = {
   qr: ['me', 'qr'] as const,
   availability: ['me', 'availability'] as const,
   preferences: ['me', 'preferences'] as const,
+  leadArea: (areaId: number) => ['me', 'lead', areaId] as const,
 }
 
 /** Schlüssel des Offline-Speichers in IndexedDB. Gefüllt wird er in main.tsx. */
@@ -25,6 +44,11 @@ let otherTabs: BroadcastChannel | null = null
 /** Daten der angemeldeten Person: alles unter „me“ außer dem Konto selbst und der Plan mit den eigenen Eintragungen */
 const isPersonal = ({ queryKey: [area, detail] }: Query) =>
   area === qk.shifts[0] || (area === qk.me[0] && detail !== undefined)
+
+/** Ansicht eines Bereichs, den die Person nicht (mehr) leitet. Sie enthält Namen und Telefonnummern (LH-NF-04). */
+export function isLostArea([area, detail, areaId]: QueryKey, me: Me | null): boolean {
+  return area === qk.me[0] && detail === 'lead' && !(me?.isOrga || me?.leadAreaIds.includes(areaId as number))
+}
 
 function forgetPersonalData(qc: QueryClient): void {
   qc.removeQueries({ predicate: isPersonal })
@@ -82,6 +106,13 @@ async function loadBeforeSaving<T>(qc: QueryClient, load: () => Promise<T>): Pro
   return saved
 }
 
+/** Nach dem Abmelden oder Löschen des Kontos. Endet nur die Sitzung, bleiben wartende Scans für die nächste Anmeldung. */
+function forgetAccount(qc: QueryClient): void {
+  const account = accountId(qc)
+  if (account) void forgetScans(account)
+  replaceAccount(qc, null)
+}
+
 /** Nach dem Anmelden oder Registrieren */
 function signedIn(qc: QueryClient, user: Me): void {
   replaceAccount(qc, user)
@@ -124,6 +155,7 @@ export function useMe(options: { alwaysFresh?: boolean } = {}) {
       // Ohne Verbindung scheitert die Abfrage, statt null zu liefern. Der Offline-Stand bleibt dann erhalten.
       if (before && before.id !== user?.id) replaceAccount(client, user)
       else if (!user) client.removeQueries({ predicate: isPersonal })
+      client.removeQueries({ predicate: (query) => isLostArea(query.queryKey, user) })
       return user
     },
     staleTime: options.alwaysFresh ? 0 : 5 * 60_000,
@@ -185,6 +217,38 @@ export function usePreferences() {
   return useQuery({ queryKey: qk.preferences, queryFn: fetchPreferences })
 }
 
+/**
+ * Schichten eines Bereichs für die Bereichsleitung (LH-F-80). Lädt laufend nach, solange die Seite sichtbar ist: Andere
+ * checken gleichzeitig ein.
+ */
+export function useLeadArea(areaId: number) {
+  return useQuery({
+    queryKey: qk.leadArea(areaId),
+    queryFn: () => get<LeadArea>(`/lead/areas/${areaId}`),
+    refetchInterval: 30_000,
+  })
+}
+
+/** Freigeben oder ablehnen (LH-F-14). Gilt als laufend, bis die Übersicht den neuen Stand zeigt. */
+export function useDecide(areaId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, approve }: { id: string; approve: boolean }) =>
+      post<void>(`/lead/assignments/${id}/decision`, { approve }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.leadArea(areaId) }),
+  })
+}
+
+/** Check-in oder Schichtende von Hand, wie useDecide. */
+export function useAttendance(areaId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & AttendanceInput) =>
+      post<void>(`/lead/assignments/${id}/attendance`, input),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.leadArea(areaId) }),
+  })
+}
+
 export function useLogin() {
   const qc = useQueryClient()
   return useMutation({
@@ -212,7 +276,7 @@ export function useLogout() {
       await post<void>('/auth/logout', pushEndpoint ? { pushEndpoint } : undefined)
       await disablePushOnDevice({ tellServer: false, forgetDevice: true })
     },
-    onSuccess: () => replaceAccount(qc, null),
+    onSuccess: () => forgetAccount(qc),
   })
 }
 
@@ -274,7 +338,7 @@ export function useDeleteAccount() {
     onSuccess: () => {
       // Die Abos löscht der Server mit dem Konto. Hier das Abo im Browser und die Gerätekennung entfernen.
       void disablePushOnDevice({ tellServer: false, forgetDevice: true })
-      replaceAccount(qc, null)
+      forgetAccount(qc)
     },
   })
 }

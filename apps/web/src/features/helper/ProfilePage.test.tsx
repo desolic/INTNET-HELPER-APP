@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiRequestError, del, get, patch, put } from '../../api/client'
+import { ApiRequestError, del, get, patch, post, put } from '../../api/client'
 import { qk } from '../../api/queries'
 import { createQueryClient } from '../../api/query-client'
 import type { AvailabilitySlot, Me } from '../../api/types'
@@ -16,11 +16,14 @@ import { ProfilePage } from './ProfilePage'
 vi.mock('../../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/client')>()),
   get: vi.fn(),
+  post: vi.fn(async () => undefined),
   patch: vi.fn(),
   put: vi.fn(),
   del: vi.fn(),
 }))
-vi.mock('idb-keyval', () => ({ del: vi.fn(async () => undefined) }))
+const scans = vi.hoisted(() => ({ waiting: [] as unknown[] }))
+vi.mock('../lead/scans', () => ({ useOwnScans: () => ({ waiting: scans.waiting, rejected: [], answer: null }) }))
+vi.mock('idb-keyval', () => ({ del: vi.fn(async () => undefined), update: vi.fn(async () => undefined) }))
 
 const ME: Me = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -658,7 +661,7 @@ describe('Helferbereich ohne Antwort vom Server', () => {
     unreachable = ['/auth/me']
     open(null)
     await screen.findByText(/Keine Verbindung zum Server/)
-    expect(screen.queryByText('Für den Helferbereich brauchst du ein Konto.')).toBeNull()
+    expect(screen.queryByText('Dafür brauchst du ein Konto.')).toBeNull()
 
     unreachable = []
     fireEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }))
@@ -668,7 +671,7 @@ describe('Helferbereich ohne Antwort vom Server', () => {
   it('zeigt die Anmeldung, wenn der Server kein Konto nennt', async () => {
     account = null
     open(null)
-    await screen.findByText('Für den Helferbereich brauchst du ein Konto.')
+    await screen.findByText('Dafür brauchst du ein Konto.')
   })
 })
 
@@ -734,5 +737,35 @@ describe('Konto löschen', () => {
     await screen.findByText('Dein Konto ist gelöscht.')
     expect(router.state.location.pathname).toBe('/')
     expect(screen.queryByText('Schichtenliste')).toBeNull()
+  })
+})
+
+describe('Abmelden mit wartenden Scans', () => {
+  afterEach(() => {
+    scans.waiting = []
+  })
+
+  it('fragt nach, weil sie dabei verloren gehen', async () => {
+    scans.waiting = [{}, {}]
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    const { router } = open(ME)
+    const logout = () => fireEvent.click(screen.getByRole('button', { name: 'Abmelden' }))
+    logout()
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('2 Scans'))
+    expect(post).not.toHaveBeenCalledWith('/auth/logout', undefined)
+    confirm.mockReturnValue(true)
+    logout()
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    expect(post).toHaveBeenCalledWith('/auth/logout', undefined)
+  })
+
+  it('fragt ohne wartende Scans nicht', async () => {
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    const { router } = open(ME)
+    fireEvent.click(screen.getByRole('button', { name: 'Abmelden' }))
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    expect(confirm).not.toHaveBeenCalled()
   })
 })

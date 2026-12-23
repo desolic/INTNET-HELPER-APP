@@ -245,6 +245,30 @@ describe('Erinnerung vor Schichtbeginn (LH-F-50)', () => {
     expect(await scheduleShiftReminders(ctx.db, 0)).toBe(0)
   })
 
+  it('erinnert nicht, wenn die Person gerade erst freigegeben oder schon eingecheckt ist', async () => {
+    const { assignment } = await setup()
+    const change = (values: { decided_at?: string; checked_in_at?: string }) =>
+      ctx.db.updateTable('shift_assignment').set(values).where('id', '=', assignment.id).execute()
+    // Die Freigabe hat eine eigene Benachrichtigung.
+    await change({ decided_at: hoursFromNow(-0.25) })
+    expect(await scheduleShiftReminders(ctx.db, 120)).toBe(0)
+    await change({ decided_at: hoursFromNow(-3), checked_in_at: hoursFromNow(-0.1) })
+    expect(await scheduleShiftReminders(ctx.db, 120)).toBe(0)
+  })
+
+  it('verwirft die Erinnerung, wenn die Person inzwischen eingecheckt ist', async () => {
+    const { assignment } = await setup()
+    await scheduleShiftReminders(ctx.db, 120)
+    await ctx.db
+      .updateTable('shift_assignment')
+      .set({ checked_in_at: hoursFromNow(0) })
+      .where('id', '=', assignment.id)
+      .execute()
+    await deliverDue()
+    expect(ctx.mailer.sent).toHaveLength(0)
+    expect(await notifications()).toMatchObject([{ last_error: 'checked_in' }])
+  })
+
   it('erinnert nicht an Schichten eines inaktiven Festivaljahres', async () => {
     const { festival } = await setup()
     await ctx.db.updateTable('festival').set({ is_active: false }).where('id', '=', festival.id).execute()

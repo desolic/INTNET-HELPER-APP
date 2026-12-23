@@ -67,7 +67,11 @@
     "invalid_token": "Der Link ist ungültig oder abgelaufen. Fordere bitte einen neuen an.",
     "qr_unknown": "Dieser QR-Code gehört zu keinem Helferkonto.",
     "no_matching_assignment": "Für diese Person gibt es hier gerade keine passende Schicht.",
-    "internal_error": "Auf dem Server ist ein Fehler aufgetreten. Bitte versuche es später erneut."
+    "internal_error": "Auf dem Server ist ein Fehler aufgetreten. Bitte versuche es später erneut.",
+    "assignment_not_approved": "Die Eintragung in diese Schicht ist noch nicht freigegeben.",
+    "not_checked_in": "Für diese Schicht fehlt der Check-in.",
+    "too_early": "Dafür ist es noch zu früh.",
+    "already_decided": "Darüber ist schon entschieden, oder die Person hat sich ausgetragen."
   },
   "fields": {
     "email": "E-Mail-Adresse",
@@ -109,7 +113,10 @@
     "resetDone": "Dein Passwort ist geändert. Du kannst dich jetzt anmelden.",
     "resetMissingToken": "Der Link ist unvollständig. Öffne ihn bitte direkt aus der E-Mail.",
     "logout": "Abmelden",
-    "logoutFailed": "Abmelden braucht eine Verbindung zum Server. Du bist auf diesem Gerät weiter angemeldet. Versuch es noch einmal, sobald du wieder Empfang hast."
+    "logoutFailed": "Abmelden braucht eine Verbindung zum Server. Du bist auf diesem Gerät weiter angemeldet. Versuch es noch einmal, sobald du wieder Empfang hast.",
+    "accountRequired": "Dafür brauchst du ein Konto.",
+    "logoutWithScans_one": "Ein Scan ist noch nicht beim Server angekommen und geht beim Abmelden verloren. Trotzdem abmelden?",
+    "logoutWithScans_other": "{{count}} Scans sind noch nicht beim Server angekommen und gehen beim Abmelden verloren. Trotzdem abmelden?"
   },
   "helper": {
     "title": "Helferbereich",
@@ -119,7 +126,6 @@
       "qr": "Mein QR-Code",
       "profile": "Profil"
     },
-    "loginRequired": "Für den Helferbereich brauchst du ein Konto.",
     "leadEntry": "Zur Bereichsleitung",
     "orgaEntry": "Zur Orga-Verwaltung"
   },
@@ -246,5 +252,76 @@
     "imprintTitle": "Impressum",
     "privacyTitle": "Datenschutzhinweise",
     "placeholder": "Dieser Text wird vom Verein geliefert und vor dem Start eingetragen."
+  },
+  "lead": {
+    "overview": "Übersicht",
+    "noArea": "Dir ist noch kein Bereich zugeteilt. Wende dich an die zentrale Orga.",
+    "otherArea": "Anderen Bereich wählen",
+    "loadedAt": "Stand {{time}} Uhr.",
+    "stale": "Keine aktuellen Daten: Stand {{time}} Uhr.",
+    "approvals": "Offene Freigaben",
+    "approve": "Freigeben",
+    "reject": "Ablehnen",
+    "rejectConfirm": "Eintragung von {{name}} wirklich ablehnen? Die Person bekommt eine Nachricht.",
+    "now": "Jetzt",
+    "noShiftNow": "Gerade läuft keine Schicht.",
+    "next": "Als Nächstes",
+    "later": "Später",
+    "nobody": "Noch niemand eingetragen.",
+    "present": "{{count}} von {{required}} da",
+    "booked": "{{count}} von {{required}} eingeteilt",
+    "unconfirmed": "{{count}} unbestätigt",
+    "checkIn": "Einchecken",
+    "checkOut": "Schichtende",
+    "wasHere": "War da",
+    "undo": "Zurücknehmen",
+    "presence": {
+      "pending": "Wartet auf Freigabe",
+      "expected": "Eingeteilt",
+      "scanned": "Gescannt, wird gesendet",
+      "continuing": "Bleibt nach der Schicht davor?",
+      "late": "Noch nicht da",
+      "missing": "Fehlt",
+      "here": "Da seit",
+      "done": "Fertig um"
+    },
+    "scan": {
+      "open": "QR-Code scannen",
+      "title": "Scannen: {{area}}",
+      "close": "Fertig",
+      "camera": "Kamerabild",
+      "hint": "Halte den QR-Code ins Bild, mit etwa 20 bis 30 cm Abstand.",
+      "restart": "Kamera neu starten",
+      "resume": "Weiter scannen",
+      "state": {
+        "starting": "Kamera startet …",
+        "paused": "Die Kamera ist angehalten.",
+        "denied": "Die App darf die Kamera nicht nutzen. Erlaube sie und versuche es noch einmal. Kommt keine Abfrage, beende die App ganz und öffne sie neu.",
+        "missing": "Hier ist keine Kamera verfügbar. Trag die Personen unten von Hand ein.",
+        "failed": "Die Kamera startet nicht. Vielleicht nutzt sie gerade eine andere App."
+      },
+      "foreign": "Das ist kein QR-Code aus der Helfer-App.",
+      "queued": "Erfasst um {{time}} Uhr. Wird gesendet, sobald der Server erreichbar ist.",
+      "done": {
+        "check_in": "Eingecheckt um {{time}} Uhr für die Schicht {{shift}} Uhr.",
+        "check_out": "Schichtende um {{time}} Uhr. Schicht {{shift}} Uhr geleistet."
+      },
+      "already": {
+        "check_in": "Schon da seit {{time}} Uhr (Schicht {{shift}} Uhr).",
+        "check_out": "Das Schichtende steht schon auf {{time}} Uhr (Schicht {{shift}} Uhr)."
+      },
+      "leaving": "Geht jetzt",
+      "undone": "Zurückgenommen.",
+      "checkedOut": "Schichtende eingetragen.",
+      "nextShift": "Hier gibt es gerade keine passende Schicht. Eingeteilt: {{area}}, {{time}} Uhr.",
+      "unknownPerson": "Unbekannte Person",
+      "rejected": "{{name}}, gescannt um {{time}} Uhr: nicht eingetragen",
+      "tooOld": "Der Scan ist älter als einen Tag. Trag die Schicht unter „Vorbei“ von Hand nach.",
+      "resend": "Noch einmal senden",
+      "dismiss": "Erledigt",
+      "waiting_one": "Ein Scan wartet auf Verbindung.",
+      "waiting_other": "{{count}} Scans warten auf Verbindung.",
+      "noReader": "Zum Scannen fehlt noch ein Teil der App. Sobald du Verbindung hast, lädt er von selbst."
+    }
   }
 }

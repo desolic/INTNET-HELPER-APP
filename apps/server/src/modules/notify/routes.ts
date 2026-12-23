@@ -16,7 +16,7 @@ const routes: FastifyPluginAsync = async (app) => {
   ) => {
     const snap = await loadShiftSnapshot(app.db, assignmentId)
     if (!snap) return
-    const { status: _status, userId, ...data } = snap
+    const { status: _status, checkedInAt: _checkedInAt, userId, ...data } = snap
     const id = await enqueueNotification(app.db, {
       userId,
       kind,

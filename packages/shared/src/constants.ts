@@ -29,6 +29,10 @@ export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number]
 export const ASSIGNMENT_SOURCES = ['self', 'proposal', 'emergency', 'orga'] as const
 export type AssignmentSource = (typeof ASSIGNMENT_SOURCES)[number]
 
+/** Was ein Scan oder ein Eintrag von Hand festhält: Check-in oder Schichtende (LH-F-30, LH-F-40). */
+export const SCAN_TYPES = ['check_in', 'check_out'] as const
+export type ScanType = (typeof SCAN_TYPES)[number]
+
 export const NEWS_AUDIENCES = ['all', 'helpers', 'visitors', 'area'] as const
 export type NewsAudience = (typeof NEWS_AUDIENCES)[number]
 
@@ -39,6 +43,8 @@ export const PASSWORD_MIN_LENGTH = 10
 
 /** Präfix im QR-Code eines Helfers. Danach folgt das persönliche, zufällige Token. */
 export const HELPER_QR_PREFIX = 'ROA1:'
+/** Vollständiger Inhalt: Präfix und Token aus 24 Zeichen (randomToken(18) auf dem Server) */
+export const HELPER_QR_PATTERN = /^ROA1:[\w-]{24}$/
 
 /**
  * Fehlercodes der API. Die Oberfläche übersetzt sie (LH-NF-07), der Server liefert keine fertigen Texte.
@@ -65,6 +71,11 @@ export const ERROR_CODES = [
   'invalid_token',
   'qr_unknown',
   'no_matching_assignment',
+  'assignment_not_approved',
+  'not_checked_in',
+  'too_early',
+  'newer_entry',
+  'already_decided',
   'internal_error',
 ] as const
 export type ErrorCode = (typeof ERROR_CODES)[number]

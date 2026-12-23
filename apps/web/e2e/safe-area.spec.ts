@@ -49,10 +49,23 @@ function controls(page: Page) {
           right: r.right,
           top: r.top,
           bottom: r.bottom,
-          fixed: !!el.closest('.app-top, .bottom-nav'),
+          fixed: !!el.closest('.app-top, .bottom-nav, .scanner-bar, .scanner-camera'),
         }
       }),
   )
+}
+
+async function expectClear(page: Page, path: string, s: (typeof scenarios)[number]) {
+  const tol = 0.5
+  for (const c of await controls(page)) {
+    expect(c.left, `${path} „${c.label}“ links frei`).toBeGreaterThanOrEqual(s.insets.left - tol)
+    expect(c.right, `${path} „${c.label}“ rechts frei`).toBeLessThanOrEqual(s.width - s.insets.right + tol)
+    // Senkrecht zählen nur die festen Leisten; der übrige Inhalt scrollt unter ihnen durch.
+    if (c.fixed) {
+      expect(c.top, `${path} „${c.label}“ oben frei`).toBeGreaterThanOrEqual(s.insets.top - tol)
+      expect(c.bottom, `${path} „${c.label}“ unten frei`).toBeLessThanOrEqual(s.height - s.insets.bottom + tol)
+    }
+  }
 }
 
 for (const s of scenarios) {
@@ -72,16 +85,7 @@ for (const s of scenarios) {
       const header = await page.locator('.app-header').boundingBox()
       expect(header?.y ?? 0, 'Kopfzeile beginnt unter der Aussparung').toBeGreaterThanOrEqual(s.insets.top)
 
-      const tol = 0.5
-      for (const c of await controls(page)) {
-        expect(c.left, `${path} „${c.label}“ links frei`).toBeGreaterThanOrEqual(s.insets.left - tol)
-        expect(c.right, `${path} „${c.label}“ rechts frei`).toBeLessThanOrEqual(s.width - s.insets.right + tol)
-        // Senkrecht zählen nur die festen Leisten; der übrige Inhalt scrollt unter ihnen durch.
-        if (c.fixed) {
-          expect(c.top, `${path} „${c.label}“ oben frei`).toBeGreaterThanOrEqual(s.insets.top - tol)
-          expect(c.bottom, `${path} „${c.label}“ unten frei`).toBeLessThanOrEqual(s.height - s.insets.bottom + tol)
-        }
-      }
+      await expectClear(page, path, s)
 
       if (path === '/') {
         await page.keyboard.press('Tab')
@@ -99,3 +103,44 @@ for (const s of scenarios) {
     await page.screenshot({ path: `test-results/screens/safe-area-${s.name}.png` })
   })
 }
+
+test('Safe Area im Scanner der Bereichsleitung, der ohne Kopfzeile und Navigation auskommt', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Die Simulation der Abstände gibt es nur im DevTools-Protokoll von Chromium.')
+  // Mit Bild: Dann liegt auch der Knopf zum Neustarten über der Kamera.
+  await page.addInitScript(() => {
+    const canvas = document.createElement('canvas')
+    canvas.getContext('2d')
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: async () => canvas.captureStream(5) },
+    })
+  })
+  await page.goto('/anmelden')
+  await page.getByLabel('E-Mail-Adresse').fill('bl-hauptbar@example.org')
+  await page.getByLabel('Passwort').fill('testpasswort-123')
+  await page.getByRole('button', { name: 'Anmelden' }).click()
+  await page.getByRole('link', { name: 'Bereichsleitung' }).click()
+  await page.getByRole('link', { name: 'QR-Code scannen' }).click()
+  await expect(page.getByRole('button', { name: 'Kamera neu starten' })).toBeVisible()
+  await expect(page.getByText(/^Stand /)).toBeVisible()
+
+  for (const s of scenarios) {
+    await page.setViewportSize({ width: s.width, height: s.height })
+    await setInsets(page, s.insets)
+    await expectClear(page, s.name, s)
+    // Die Liste scrollt für sich: Ihr letzter Eintrag muss ganz über den unteren Rand kommen.
+    await page.locator('.scanner-list').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+    const last = await page.locator('.scanner-list > :last-child').boundingBox()
+    expect((last?.y ?? 0) + (last?.height ?? 0), `${s.name}: Ende der Liste`).toBeLessThanOrEqual(
+      s.height - s.insets.bottom,
+    )
+    // Kamera und Liste bleiben beide benutzbar, auch im Querformat.
+    const camera = await page.locator('.scanner-camera').boundingBox()
+    const list = await page.locator('.scanner-list').boundingBox()
+    expect(camera?.height, `${s.name}: Höhe der Kamera`).toBeGreaterThan(150)
+    expect(list?.height, `${s.name}: Höhe der Liste`).toBeGreaterThan(100)
+    await page.screenshot({ path: `test-results/screens/scanner-${s.name}.png` })
+  }
+})

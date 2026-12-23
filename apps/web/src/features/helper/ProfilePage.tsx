@@ -27,6 +27,7 @@ import { useToast } from '../../components/Toast'
 import { Alert, Button, Card, ErrorMessage, Field, Loading, NotLoaded, Page } from '../../components/ui'
 import { formatLongDay, formatTimeRange, zonedToIso } from '../../lib/format'
 import { otherPushDevices, usePush } from '../../pwa/push'
+import { useOwnScans } from '../lead/scans'
 
 export function ProfilePage() {
   const { t } = useTranslation()
@@ -514,12 +515,15 @@ function PrivacyCard() {
   const navigate = useNavigate()
   const logout = useLogout()
   const remove = useDeleteAccount()
+  const waitingScans = useOwnScans().waiting
   const toast = useToast()
   const [password, setPassword] = useState('')
   const [open, setOpen] = useState(false)
   // Erst weiterleiten, wenn der Server das Abmelden bzw. Löschen bestätigt hat. Bei einem Fehler bleibt das Profil mit
   // einer Meldung stehen. Über das Promise, damit das Weitere nicht davon abhängt, ob diese Karte noch angezeigt wird.
   const doLogout = () => {
+    const waiting = waitingScans.length
+    if (waiting > 0 && !window.confirm(t('auth.logoutWithScans', { count: waiting }))) return
     logout.mutateAsync().then(
       () => navigate('/'),
       () => undefined,
