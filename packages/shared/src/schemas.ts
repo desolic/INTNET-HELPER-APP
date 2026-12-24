@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import {
   AVAILABILITY_KINDS,
-  HELPER_QR_PATTERN,
   INFO_AUDIENCES,
   MAX_SHIFT_MINUTES,
   NEWS_AUDIENCES,
@@ -229,8 +228,8 @@ export const scanSchema = z.object({
   clientId: z.uuid(),
   /** Konto, das gescannt hat. Hat sich inzwischen jemand anderes angemeldet, zählt der Scan nicht für diese Person. */
   accountId: z.uuid(),
-  qrPayload: z.string().regex(HELPER_QR_PATTERN),
-  areaId: z.number().int().positive(),
+  qrPayload: z.string().min(1).max(200),
+  areaId: z.int32().positive(),
   /**
    * Alter des Scans beim Absenden, höchstens ein Tag. Ohne Verbindung sendet die App ihn später. Kein Zeitpunkt, weil die
    * Uhr des Geräts falsch gehen kann.

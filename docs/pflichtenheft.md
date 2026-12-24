@@ -2,12 +2,12 @@
 
 |               |                                                                                                                                                                                            |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Version       | 0.2 (Entwurf)                                                                                                                                                                              |
-| Stand         | 23.12.2026                                                                                                                                                                                 |
+| Version       | 0.3 (Entwurf)                                                                                                                                                                              |
+| Stand         | 24.12.2026                                                                                                                                                                                 |
 | Auftragnehmer | _(Name eintragen)_                                                                                                                                                                         |
 | Auftraggeber  | Römersee Kulturverein                                                                                                                                                                      |
 | Bezug         | [Lastenheft](lastenheft.md) Version 0.2                                                                                                                                                    |
-| Status        | **Entwurf.** Die technische Entscheidung (Abschnitt 3) ist getroffen. Die Abschnitte 4, 5, 7, 8 und 10 beschreiben den Stand des Codes vom 23.12.2026. Die Abschnitte 6 und 11 sind offen. |
+| Status        | **Entwurf.** Die technische Entscheidung (Abschnitt 3) ist getroffen. Die Abschnitte 4, 5, 7, 8 und 10 beschreiben den Stand des Codes vom 24.12.2026. Die Abschnitte 6 und 11 sind offen. |
 
 Das Pflichtenheft beschreibt, **wie** und **womit** der Auftragnehmer die Anforderungen des Lastenhefts umsetzt.
 Nach DIN 69901-5 enthält es die vom Auftragnehmer erarbeiteten Realisierungsvorgaben.
@@ -84,8 +84,9 @@ die Schnittstelle unter `/api`. HTTPS ist Voraussetzung für Service Worker und 
   werden über die Safe-Area-Werte des Browsers berücksichtigt.
 - **Offline (LH-NF-02):** Der Service Worker speichert die App-Hülle vorab, die App startet also ohne Netz.
   Abgerufene Daten (eigene Schichten, QR-Code, Schichtplan, Profil) liegen in IndexedDB und werden offline angezeigt.
-  Eingaben brauchen eine Verbindung: Eintragen, Austragen, Profil ändern und Abmelden werden offline nicht
-  vorgemerkt. Ob Eingaben offline möglich sein sollen, ist offen (Lastenheft, offener Punkt 24).
+  Von den Eingaben merkt sich die App offline nur die QR-Scans der Bereichsleitung (Abschnitt 4.5). Alle anderen
+  brauchen eine Verbindung: Eintragen, Austragen, Freigeben, Check-in von Hand, Profil ändern und Abmelden. Ob das
+  reicht, ist offen (Lastenheft, offener Punkt 24).
   Scheitert das Nachladen, bleiben die zuletzt geladenen Daten erhalten, auch nach einem Neustart der App. Startet die
   App ohne Netz, lädt sie nach, sobald das Gerät wieder online ist. Fehlen Daten ganz, sagt sie, dass die Verbindung
   fehlt. Mehrere offene Tabs teilen sich den Speicher: Je Abfrage bleibt der neuere Stand.
@@ -102,10 +103,10 @@ die Schnittstelle unter `/api`. HTTPS ist Voraussetzung für Service Worker und 
 
 ### 4.3 Server
 
-- **Module:** `festival` (aktives Festival, Bereiche), `auth` (Registrierung, Anmeldung, Passwort zurücksetzen),
-  `me` (Profil, Verfügbarkeit, Wunschbereiche, eigene Schichten, QR-Code, Datenauskunft, Konto löschen),
-  `shifts` (Schichtplan, eintragen, austragen), `push` (Push-Abos, Empfangsbestätigung),
-  `notify` (Benachrichtigungen, Erinnerungen, E-Mail).
+- **Module:** `festival` (aktives Festival, Bereiche), `lead` (Ansicht der Bereichsleitung, Check-in), `auth`
+  (Registrierung, Anmeldung, Passwort zurücksetzen), `me` (Profil, Verfügbarkeit, Wunschbereiche, eigene Schichten,
+  QR-Code, Datenauskunft, Konto löschen), `shifts` (Schichtplan, eintragen, austragen), `push` (Push-Abos,
+  Empfangsbestätigung), `notify` (Benachrichtigungen, Erinnerungen, E-Mail).
 - **Ereignisse im Prozess:** Module melden Ereignisse wie „Einteilung angelegt“ oder „Einteilung beendet“.
   Das Modul `notify` macht daraus Benachrichtigungen. So bleiben die Module voneinander unabhängig.
 - **Hintergrundarbeit:** Ein Zeitgeber im Serverprozess stellt Benachrichtigungen zu, plant Erinnerungen und räumt
@@ -148,12 +149,13 @@ Ziel: Jede Schicht-Info erreicht die Person, zuerst per Push, sonst per E-Mail.
 | `short_notice`       | Bis zum Schichtbeginn (danach: bis zum Ablauf der Nachricht) bleibt zu wenig Zeit, um auf die Bestätigung zu warten.                            |
 | `no_ack`             | Push wurde angenommen, aber bis zur Frist nicht bestätigt.                                                                                      |
 
-**Anlässe (Stand 23.12.2026):** Erinnerung vor der eigenen Schicht (`SHIFT_REMINDER_MINUTES`, Vorschlag 120 Minuten,
+**Anlässe (Stand 24.12.2026):** Erinnerung vor der eigenen Schicht (`SHIFT_REMINDER_MINUTES`, Vorschlag 120 Minuten,
 Lastenheft, offener Punkt 15), Einteilung durch andere (Orga, Vorschlag, Notfall), Freigabe oder Ablehnung durch die
-Bereichsleitung, Austragen durch andere, Test-Benachrichtigung aus dem Profil. Was jemand selbst in der App tut,
-löst keine Nachricht aus. Heute erzeugt die App davon nur die Erinnerung und die Test-Benachrichtigung, weil die
-Ansichten für Bereichsleitung und Orga noch fehlen. „Die Anmeldung öffnet“, Einteilungsvorschläge (LH-F-50) und
-alle Nachrichten an Bereichsleitung und Orga (LH-F-51) sind offen.
+Bereichsleitung, Austragen durch andere, Test-Benachrichtigung aus dem Profil. Nimmt die Bereichsleitung eine Freigabe
+zurück, geht die Zusage nicht mehr raus. Ist sie schon verschickt, bekommt die Person eine Nachricht, dass die
+Entscheidung wieder offen ist. Was jemand selbst in der App tut, löst keine Nachricht aus. Einteilung und Austragen durch
+andere kommen heute noch nicht vor, weil die Verwaltung durch die Orga fehlt. „Die Anmeldung öffnet“,
+Einteilungsvorschläge (LH-F-50) und alle Nachrichten an Bereichsleitung und Orga (LH-F-51) sind offen.
 
 Mit der Verwaltung durch die Orga kommen noch dazu:
 
@@ -199,48 +201,124 @@ Mit der Verwaltung durch die Orga kommen noch dazu:
 **Nicht getestet:** Push auf echten Geräten. Die Aussagen zu Safari und Firefox stammen aus den Versionshinweisen und
 dem Quelltext der Browser (Quellen unten). Geprüft ist der Empfang im Service Worker in Chromium (Abschnitt 10).
 
-### 4.5 QR-Code
+### 4.5 QR-Code, Check-in und Schichtende (LH-F-30, LH-F-31, LH-F-40, LH-F-80 bis LH-F-82)
 
-Jede Person hat einen persönlichen QR-Code mit einem zufälligen Token (LH-F-30). Er lässt sich neu erzeugen und ist
-offline abrufbar. Das Scannen durch die Bereichsleitung ist noch nicht gebaut. Der Kamerazugriff im Browser auf iOS
-und Android ist dafür noch zu prüfen.
+Jede Person hat einen persönlichen QR-Code mit einem zufälligen Token. Er lässt sich neu erzeugen und ist offline
+abrufbar. Die Bereichsleitung scannt ihn in der App oder trägt Check-in und Schichtende von Hand ein, etwa wenn ein
+Handy leer ist.
+
+**Was ein Scan bedeutet**, entscheidet der Server allein nach dem Zeitpunkt
+(`apps/server/src/modules/lead/attendance.ts`). Die Bereichsleitung stellt nichts ein.
+
+- Der Check-in geht ab 60 Minuten vor Beginn (`CHECKIN_EARLY_MINUTES`) bis 15 Minuten vor dem Ende der Schicht.
+- Ist die Person eingecheckt, trägt ein Scan ab 15 Minuten vor dem Ende das Schichtende ein, bis 4 Stunden danach. Kommt
+  er später als 15 Minuten nach dem Ende, zählt das geplante Ende.
+- Dazwischen ändert ein weiterer Scan nichts. Wer früher geht, bekommt das Schichtende über den Knopf „Geht jetzt“.
+- Kommt ein älterer Scan erst später an, gilt der frühere Check-in.
+- Eine Schicht dauert höchstens 2 Stunden (LH-F-17), viele Einsätze bestehen deshalb aus mehreren Schichten direkt
+  hintereinander (höchstens 15 Minuten Abstand). In den letzten 15 Minuten zählt ein Scan dann als Check-in für die
+  Folgeschicht und beendet die davor. Kommt er später, ist die Person durchgehend geblieben, und beide Schichten zählen
+  ohne Lücke. Scannt sie erst am Ende des ganzen Einsatzes, gelten alle Schichten dazwischen als geleistet.
+- Ohne Check-in lehnt der Server ein Schichtende ab. Die Bereichsleitung kann die Schicht mit „War da“ nachtragen.
+- Wartet die Eintragung noch auf Freigabe, lässt sich das im Scanner nachholen. Der Scan zählt danach mit seiner
+  ursprünglichen Zeit. Solange die Freigabe für die laufende Schicht fehlt, checkt ein Scan auch nicht für die nächste
+  ein, außer in den letzten 15 Minuten der laufenden.
+
+**Von Hand** geht der Check-in so früh wie mit einem Scan. Ist das Ende der Schicht davor schon eingetragen, geht er ab
+60 Minuten vor Beginn. Ab 15 Minuten vor dem Ende trägt „War da“ die Schicht ab ihrem Beginn ein, und zwar bis jetzt,
+ab 15 Minuten nach dem Ende bis zum geplanten Ende. „Zurücknehmen“ macht den letzten Eintrag rückgängig, auch was er an
+anderen Schichten der Person geändert hat, etwa das Ende der Schicht davor. Ist dort seitdem ein neuer Eintrag
+dazugekommen, muss zuerst der zurück. Ältere Scans, die erst später ankamen, gehören zum Check-in, den sie verbessern.
+Ein Schichtende ohne Check-in bleibt dabei nie stehen.
+Eine Freigabe lässt sich bis zum Check-in zurücknehmen, eine Ablehnung nicht. Einträge von Hand und Freigaben brauchen
+eine Verbindung zum Server.
+
+**Übersicht:** Während einer Schicht zählt als anwesend, wer eingecheckt und nicht vorzeitig gegangen ist. Wer 10
+Minuten nach Beginn nicht eingecheckt ist (`CHECKIN_TOLERANCE_MINUTES`), fehlt (LH-F-31). Ist die Person laut letztem
+Eintrag noch aus der Schicht davor da, steht dabei „unbestätigt“, und die Leitung kann „Ist gegangen“ oder „Einchecken“
+wählen. Ohne neue Daten vom Server meldet die App niemanden neu als fehlend und nennt weiter die Zahl der Eingeteilten,
+bis jemand eingecheckt oder auf dem Gerät gescannt ist. Alle Zeitwerte sind Vorschläge (Lastenheft, offener Punkt 2).
+
+**Ohne Verbindung (LH-NF-02):** Jeder Scan geht an den Server und liegt bis zu dessen Antwort in IndexedDB. Kommt keine,
+versucht es die App alle 15 Sekunden neu, solange sie offen ist, und nach einem Neustart weiter. Im Hintergrund senden
+kann das iPhone nicht (kein Background Sync). Der Server nimmt Scans bis zu einem Tag an und rechnet mit ihrem Alter
+statt mit der Uhr des Handys. Wird diese zwischen Scan und Senden verstellt, stimmt das Alter nicht. Einen doppelt
+gesendeten Scan zählt er einmal. Den Namen zeigt der Scanner auch offline, wenn die Person in der geladenen Übersicht
+steht. Lehnt der Server einen Scan ab, bleibt er mit Grund und passendem Knopf stehen, bis ihn jemand gesehen hat, auch
+auf der Startseite und in der Bereichsauswahl, höchstens 2 Tage. Hat jemand den Knopf getippt, bleibt er, bis das
+geklappt hat oder jemand ihn abhakt. „Freigeben“ und „War da“ erledigen alle abgelehnten Scans zur selben Eintragung.
+Nach der Freigabe sendet die App sie neu, jeder zählt mit seiner eigenen Zeit. Trägt sich eine Person zwischen Scan und
+Nachsenden aus, wird der Scan abgelehnt. Kann das Gerät nicht in IndexedDB schreiben, etwa bei vollem Speicher, gelten
+Scans nur, solange die App offen bleibt. Einen Hinweis darauf gibt es nicht.
+
+**Kamera:** Der Zugriff läuft über `getUserMedia`. Dass das auf dem iPhone in Web-Apps auf dem Home-Bildschirm nicht
+ging, ist seit 2020 als behoben geschlossen (WebKit 185448). Bekannte Grenzen auf dem iPhone und was die App deshalb
+tut:
+
+- iOS merkt sich die Erlaubnis nicht über einen Neustart der App hinweg (WebKit 327237 und 280394, beide offen). Die
+  Bereichsleitung muss die Kamera also nach jedem Start der App neu erlauben.
+- Im Hintergrund liefert die Kamera kein Bild (WebKit 172200), danach kann es schwarz bleiben (310349, offen). Die App
+  gibt die Kamera im Hintergrund frei und startet sie beim Zurückkehren neu. Nach mehr als 45 Sekunden wartet sie auf
+  ein Tippen, sonst fragte iOS unvermittelt nach der Erlaubnis (215884). „Kamera neu starten“ steht immer im Bild.
+- Nach einem Link, der in einem eigenen Fenster öffnet, kann iOS die Kamera ohne Nachfrage verweigern (332895, offen).
+  In der Ansicht der Bereichsleitung gibt es keine solchen Links.
+- Ein Reverse Proxy darf die Kamera nicht mit einer `Permissions-Policy` sperren.
+
+**Decoder:** Die App liest die Codes selbst mit `zxing-wasm` 3.1.9 (MIT, enthält ZXing-C++ unter Apache-2.0). Die
+Schnittstelle `BarcodeDetector` hat Safari nur hinter einem Entwicklerschalter (MDN, caniuse). Eigene Messung vom
+23.12.2026, 308 echte Fotos mit genau einem QR-Code aus dem Testbestand von BoofCV, verkleinert auf 1280 Pixel:
+`zxing-wasm` las 217, `qr` 168, `jsqr` 122. Mit 1080 Pixeln, wie in der App, las `zxing-wasm` 214. Gedrehte und
+invertierte Codes gesondert zu suchen brachte nichts, die App lässt es weg. Gemessen wurde nicht auf Handys. Der Decoder
+ist knapp 1 MB groß. Geladen und auf dem Gerät gespeichert wird er nur bei Personen, die scannen dürfen, sobald sie die
+App öffnen, zusammen mit der Liste der Bereiche und der Übersicht der eigenen. Bei einem Update der App lädt der Service
+Worker auf diesen Geräten den neuen Decoder vorab.
+
+**Offen:** Die Lizenztexte der verwendeten Pakete liegen der gebauten App noch nicht bei.
+
+**Nicht getestet:** Kamera und Scannen auf echten Geräten. Geprüft ist der Ablauf in Chromium mit einem künstlichen
+Kamerabild (Abschnitt 10). Die Aussagen zum iPhone stammen aus den Fehlerberichten von WebKit (Quellen unten).
 
 ## 5. Umsetzung der Anforderungen
 
-Stand des Codes vom 23.12.2026. „Test“ nennt den automatischen Test, der die Umsetzung prüft.
-Die Tests liegen in `apps/server/test` (Server) und `apps/web/e2e` (Ende-zu-Ende).
+Stand des Codes vom 24.12.2026. „Test“ nennt den automatischen Test, der die Umsetzung prüft.
+Die Tests liegen in `apps/server/test` (Server), neben dem Code in `apps/web/src` (Web-App) und in `apps/web/e2e`
+(Ende-zu-Ende, `*.spec.ts`).
 
-| LH-ID           | Stand     | Umsetzung                                                                                                                                                           | Test                                       |
-| --------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| LH-F-01         | umgesetzt | Registrierung mit Name, E-Mail, Telefon, T-Shirt-Größe, Geburtsjahr, Wunschbereichen, Erfahrung und Zustimmung zum Datenschutzhinweis                               | `auth.test.ts`, `helper-flow.spec.ts`      |
-| LH-F-02         | umgesetzt | Verfügbarkeit je Zeitfenster für Festival, Aufbau und Abbau im Profil                                                                                               | `me.test.ts`                               |
-| LH-F-03         | teilweise | Profil ändern, Passwort ändern, Datenauskunft herunterladen, Konto löschen. Die E-Mail-Adresse lässt sich noch nicht ändern (Abschnitt 8).                          | `me.test.ts`                               |
-| LH-F-10         | umgesetzt | Schichtplan nach Bereich und Tag mit freien Plätzen                                                                                                                 | `shifts.test.ts`, `helper-flow.spec.ts`    |
-| LH-F-11, -12    | umgesetzt | Selbst eintragen und austragen                                                                                                                                      | `shifts.test.ts`, `helper-flow.spec.ts`    |
-| LH-F-13         | umgesetzt | „Meine Schichten“ als Startseite des Helferbereichs, offline lesbar                                                                                                 | `helper-flow.spec.ts`                      |
-| LH-F-14         | teilweise | Schichten mit Freigabepflicht: Die Eintragung wartet auf Freigabe. Die Freigabe durch die Bereichsleitung fehlt noch.                                               | `shifts.test.ts`                           |
-| LH-F-15         | umgesetzt | Mindestalter je Schicht, sonst je Bereich, geprüft beim Eintragen anhand des Geburtsjahrs                                                                           | `shifts.test.ts`                           |
-| LH-F-16         | teilweise | Verfügbarkeit für Auf- und Abbau wird erfasst. Die Planung durch die Orga fehlt noch.                                                                               | `me.test.ts`                               |
-| LH-F-17         | umgesetzt | Die Datenbank lässt keine Schicht über 120 Minuten zu                                                                                                               | `shifts.test.ts`                           |
-| LH-F-20 bis -27 | offen     | Einteilungs-Algorithmus und Personalschlüssel (Abschnitt 6)                                                                                                         |                                            |
-| LH-F-30         | teilweise | Persönlicher QR-Code vorhanden (Abschnitt 4.5). Das Scannen fehlt noch.                                                                                             | `me.test.ts`, `helper-flow.spec.ts`        |
-| LH-F-31 bis -33 | offen     | Fehlende, Meldungen der Bereichsleitung, Warnung bei Unterbesetzung                                                                                                 |                                            |
-| LH-F-40, -41    | offen     | Schichtende-Scan und Gutscheine                                                                                                                                     |                                            |
-| LH-F-50         | teilweise | Erinnerung vor der Schicht und Test-Benachrichtigung. Die übrigen Anlässe sind vorbereitet oder offen (Abschnitt 4.4).                                              | `notify.test.ts`, `push.spec.ts`           |
-| LH-F-51         | offen     | Push an Bereichsleitung und Orga                                                                                                                                    |                                            |
-| LH-F-52         | umgesetzt | E-Mail als Ersatz und Wahl im Profil (Abschnitt 4.4)                                                                                                                | `notify.test.ts`, `push.test.ts`           |
-| LH-F-60 bis -62 | offen     | News, Chat, Infos für Helfer. Tabellen für News und Infoseiten sind angelegt.                                                                                       |                                            |
-| LH-F-70 bis -76 | offen     | Besucherteil. Tabellen für Bühnen, Auftritte, Bars, Öffnungszeiten und Getränke sind angelegt, die Seiten sind Platzhalter.                                         |                                            |
-| LH-F-80 bis -82 | offen     | Ansicht der Bereichsleitung (Platzhalter)                                                                                                                           |                                            |
-| LH-F-90 bis -95 | offen     | Verwaltung durch die Orga (Platzhalter). Die Datenbank kennt mehrere Festivaljahre, genau eines ist aktiv.                                                          |                                            |
-| LH-NF-01        | teilweise | PWA mit Installationshinweis und Safe Areas. Beides nur in der Emulation „Pixel 7“ geprüft, nicht auf echten Geräten.                                               | `account.spec.ts`, `safe-area.spec.ts`     |
-| LH-NF-02        | teilweise | Lesen offline, Eingaben nur mit Verbindung (Abschnitt 4.2)                                                                                                          | `helper-flow.spec.ts`                      |
-| LH-NF-03        | offen     | Lasttest steht aus                                                                                                                                                  |                                            |
-| LH-NF-04        | teilweise | Siehe Abschnitt 8                                                                                                                                                   | `me.test.ts`                               |
-| LH-NF-05        | teilweise | Alle Teile sind selbst betreibbar. Die Dateien für den Betrieb fehlen noch (Abschnitt 9). Web Push läuft technisch bedingt über die Dienste der Browser-Hersteller. |                                            |
-| LH-NF-06        | teilweise | Rollen im Datenmodell: Helfer, Bereichsleitung je Bereich, Orga. Die Ansichten für Bereichsleitung und Orga fehlen noch.                                            |                                            |
-| LH-NF-07        | umgesetzt | Oberfläche auf Deutsch, Texte in einer Sprachdatei                                                                                                                  |                                            |
-| LH-NF-08, -09   | offen     | Abschnitt 9                                                                                                                                                         |                                            |
+| LH-ID           | Stand     | Umsetzung                                                                                                                                                                                        | Test                                                        |
+| --------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| LH-F-01         | umgesetzt | Registrierung mit Name, E-Mail, Telefon, T-Shirt-Größe, Geburtsjahr, Wunschbereichen, Erfahrung und Zustimmung zum Datenschutzhinweis                                                            | `auth.test.ts`, `helper-flow.spec.ts`                       |
+| LH-F-02         | umgesetzt | Verfügbarkeit je Zeitfenster für Festival, Aufbau und Abbau im Profil                                                                                                                            | `me.test.ts`                                                |
+| LH-F-03         | teilweise | Profil ändern, Passwort ändern, Datenauskunft herunterladen, Konto löschen. Die E-Mail-Adresse lässt sich noch nicht ändern (Abschnitt 8).                                                       | `me.test.ts`                                                |
+| LH-F-10         | umgesetzt | Schichtplan nach Bereich und Tag mit freien Plätzen                                                                                                                                              | `shifts.test.ts`, `helper-flow.spec.ts`                     |
+| LH-F-11, -12    | umgesetzt | Selbst eintragen und austragen                                                                                                                                                                   | `shifts.test.ts`, `helper-flow.spec.ts`                     |
+| LH-F-13         | umgesetzt | „Meine Schichten“ als Startseite des Helferbereichs, offline lesbar                                                                                                                              | `helper-flow.spec.ts`                                       |
+| LH-F-14         | umgesetzt | Schichten mit Freigabepflicht: Die Eintragung wartet, die Bereichsleitung gibt frei oder lehnt ab, auch nach der Schicht noch. Die Person bekommt bis zum Schichtende eine Nachricht.            | `shifts.test.ts`, `lead.test.ts`                            |
+| LH-F-15         | umgesetzt | Mindestalter je Schicht, sonst je Bereich, geprüft beim Eintragen anhand des Geburtsjahrs                                                                                                        | `shifts.test.ts`                                            |
+| LH-F-16         | teilweise | Verfügbarkeit für Auf- und Abbau wird erfasst. Die Planung durch die Orga fehlt noch.                                                                                                            | `me.test.ts`                                                |
+| LH-F-17         | umgesetzt | Die Datenbank lässt keine Schicht über 120 Minuten zu                                                                                                                                            | `shifts.test.ts`                                            |
+| LH-F-20 bis -27 | offen     | Einteilungs-Algorithmus und Personalschlüssel (Abschnitt 6)                                                                                                                                      |                                                             |
+| LH-F-30         | umgesetzt | Persönlicher QR-Code und Check-in durch die Bereichsleitung, per Scan oder von Hand (Abschnitt 4.5)                                                                                              | `lead.test.ts`, `attendance.test.ts`, `lead.spec.ts`        |
+| LH-F-31         | teilweise | Wer 10 Minuten nach Beginn nicht eingecheckt ist, steht in der Übersicht als „Fehlt“ (Zeitwert einstellbar, Lastenheft, offener Punkt 2). In die Einteilung fließt das erst mit Abschnitt 6 ein. | `status.test.ts`, `lead.test.ts`                            |
+| LH-F-32, -33    | offen     | Meldungen der Bereichsleitung, Warnung bei Unterbesetzung                                                                                                                                        |                                                             |
+| LH-F-40         | umgesetzt | Schichtende per Scan oder von Hand (Abschnitt 4.5)                                                                                                                                               | `lead.test.ts`, `attendance.test.ts`                        |
+| LH-F-41         | offen     | Gutscheine. Die Zeiten von Check-in und Schichtende sind gespeichert. Frühe Check-ins und Überschneidungen zwischen Bereichen dürfen beim Zählen der Stunden keine Zeit doppelt ergeben. |                                                             |
+| LH-F-50         | teilweise | Erinnerung vor der Schicht, Freigabe, Ablehnung und zurückgenommene Freigabe durch die Bereichsleitung, Test-Benachrichtigung. Die übrigen Anlässe sind vorbereitet oder offen (Abschnitt 4.4).  | `notify.test.ts`, `lead.test.ts`, `push.spec.ts`            |
+| LH-F-51         | offen     | Push an Bereichsleitung und Orga                                                                                                                                                                 |                                                             |
+| LH-F-52         | umgesetzt | E-Mail als Ersatz und Wahl im Profil (Abschnitt 4.4)                                                                                                                                             | `notify.test.ts`, `push.test.ts`                            |
+| LH-F-60 bis -62 | offen     | News, Chat, Infos für Helfer. Tabellen für News und Infoseiten sind angelegt.                                                                                                                    |                                                             |
+| LH-F-70 bis -76 | offen     | Besucherteil. Tabellen für Bühnen, Auftritte, Bars, Öffnungszeiten und Getränke sind angelegt, die Seiten sind Platzhalter.                                                                      |                                                             |
+| LH-F-80         | umgesetzt | Übersicht je Bereich: laufende, nächste, spätere und vergangene Schichten mit Besetzung, Check-ins und Telefonnummern                                                                            | `lead.test.ts`, `LeadPages.test.tsx`, `lead.spec.ts`        |
+| LH-F-81         | teilweise | Freigaben. Vorschläge und Meldungen kommen mit LH-F-24, -32 und -33.                                                                                                                             | `lead.test.ts`, `LeadPages.test.tsx`                        |
+| LH-F-82         | umgesetzt | Scanner für Check-in und Schichtende (Abschnitt 4.5), auf echten Geräten noch nicht getestet                                                                                                     | `lead.test.ts`, `LeadPages.test.tsx`, `lead.spec.ts`        |
+| LH-F-90 bis -95 | offen     | Verwaltung durch die Orga (Platzhalter). Die Datenbank kennt mehrere Festivaljahre, genau eines ist aktiv.                                                                                       |                                                             |
+| LH-NF-01        | teilweise | PWA mit Installationshinweis und Safe Areas. Beides nur in der Emulation „Pixel 7“ geprüft, nicht auf echten Geräten.                                                                            | `account.spec.ts`, `safe-area.spec.ts`                      |
+| LH-NF-02        | teilweise | Lesen offline, von den Eingaben nur die QR-Scans der Bereichsleitung (Abschnitte 4.2 und 4.5)                                                                                                    | `helper-flow.spec.ts`, `lead.spec.ts`, `scan-queue.test.ts` |
+| LH-NF-03        | offen     | Lasttest steht aus                                                                                                                                                                               |                                                             |
+| LH-NF-04        | teilweise | Siehe Abschnitt 8                                                                                                                                                                                | `me.test.ts`, `lead.test.ts`                                |
+| LH-NF-05        | teilweise | Alle Teile sind selbst betreibbar. Die Dateien für den Betrieb fehlen noch (Abschnitt 9). Web Push läuft technisch bedingt über die Dienste der Browser-Hersteller.                              |                                                             |
+| LH-NF-06        | teilweise | Helfer, Bereichsleitung je Bereich, Orga. Die Bereichsleitung sieht nur ihre Bereiche, die Orga alle. Die Verwaltung durch die Orga fehlt noch.                                                  | `lead.test.ts`                                              |
+| LH-NF-07        | umgesetzt | Oberfläche auf Deutsch, Texte in einer Sprachdatei                                                                                                                                               |                                                             |
+| LH-NF-08, -09   | offen     | Abschnitt 9                                                                                                                                                                                      |                                                             |
 
 ## 6. Einteilungs-Algorithmus
 
@@ -256,29 +334,29 @@ Vorbereitet ist: Eine Einteilung trägt ihre Herkunft (`self`, `proposal`, `emer
 
 ## 7. Datenmodell
 
-PostgreSQL, Zeitangaben als `timestamptz`. Die Migrationen `0001` bis `0004` legen diese Tabellen an:
+PostgreSQL, Zeitangaben als `timestamptz`. Die Migrationen `0001` bis `0006` legen diese Tabellen an:
 
-| Tabelle                                               | Inhalt                                                                                                                      | Genutzt    |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| `festival`                                            | Festivaljahr mit Beginn und Ende, genau eines ist aktiv                                                                     | ja         |
-| `app_user`                                            | Konto: E-Mail, Passwort-Hash, Name, Telefon, T-Shirt-Größe, Geburtsjahr, Erfahrung, Orga-Kennzeichen, QR-Token, E-Mail-Wahl | ja         |
-| `user_session`, `password_reset`                      | Sitzungen und Links zum Zurücksetzen, jeweils nur als Hash des Tokens                                                       | ja         |
-| `area`, `area_lead`, `area_preference`                | Bereiche mit Mindestalter, Bereichsleitungen, Wunschbereiche der Helfer                                                     | ja         |
-| `shift`                                               | Schicht mit Art (regulär, Aufbau, Abbau), Zeit, Plätzen, Sollwert, Mindestalter, Freigabepflicht; höchstens 120 Minuten     | ja         |
-| `shift_assignment`                                    | Einteilung einer Person mit Status und Herkunft; je Schicht und Person höchstens eine aktive                                | ja         |
-| `availability`                                        | Verfügbarkeit je Zeitfenster für Festival, Aufbau, Abbau                                                                    | ja         |
-| `notification`                                        | Ausgang der Benachrichtigungen mit Ergebnis für Push und E-Mail (Abschnitt 4.4)                                             | ja         |
-| `push_subscription`, `push_delivery`                  | Push-Abo je Gerät; je Benachrichtigung und Gerät eine Zustellung mit Status und Zeitpunkt der Bestätigung                   | ja         |
-| `push_endpoint_gone`                                  | Hashes erloschener Push-Abos, 90 Tage lang (Abschnitt 4.4)                                                                  | ja         |
-| `scan_event`                                          | Check-in und Schichtende                                                                                                    | noch nicht |
-| `news`, `info_page`                                   | News mit Zielgruppe, Infoseiten für Besucher und Helfer                                                                     | noch nicht |
-| `stage`, `performance`, `bar`, `bar_opening`, `drink` | Bühnen, Auftritte, Bars, Öffnungszeiten, Getränkekarte                                                                      | noch nicht |
+| Tabelle                                               | Inhalt                                                                                                                                                            | Genutzt    |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `festival`                                            | Festivaljahr mit Beginn und Ende, genau eines ist aktiv                                                                                                           | ja         |
+| `app_user`                                            | Konto: E-Mail, Passwort-Hash, Name, Telefon, T-Shirt-Größe, Geburtsjahr, Erfahrung, Orga-Kennzeichen, QR-Token, E-Mail-Wahl                                       | ja         |
+| `user_session`, `password_reset`                      | Sitzungen und Links zum Zurücksetzen, jeweils nur als Hash des Tokens                                                                                             | ja         |
+| `area`, `area_lead`, `area_preference`                | Bereiche mit Mindestalter, Bereichsleitungen, Wunschbereiche der Helfer                                                                                           | ja         |
+| `shift`                                               | Schicht mit Art (regulär, Aufbau, Abbau), Zeit, Plätzen, Sollwert, Mindestalter, Freigabepflicht; höchstens 120 Minuten                                           | ja         |
+| `shift_assignment`                                    | Einteilung einer Person mit Status, Herkunft, Check-in und Schichtende; je Schicht und Person höchstens eine aktive                                               | ja         |
+| `availability`                                        | Verfügbarkeit je Zeitfenster für Festival, Aufbau, Abbau                                                                                                          | ja         |
+| `notification`                                        | Ausgang der Benachrichtigungen mit Ergebnis für Push und E-Mail (Abschnitt 4.4)                                                                                   | ja         |
+| `push_subscription`, `push_delivery`                  | Push-Abo je Gerät; je Benachrichtigung und Gerät eine Zustellung mit Status und Zeitpunkt der Bestätigung                                                         | ja         |
+| `push_endpoint_gone`                                  | Hashes erloschener Push-Abos, 90 Tage lang (Abschnitt 4.4)                                                                                                        | ja         |
+| `scan_event`                                          | Verarbeitete Scans mit der Kennung vom Gerät, damit ein doppelt gesendeter nur einmal zählt, und alle Einträge mit den Zeiten davor zum Zurücknehmen; 7 Tage lang | ja         |
+| `news`, `info_page`                                   | News mit Zielgruppe, Infoseiten für Besucher und Helfer                                                                                                           | noch nicht |
+| `stage`, `performance`, `bar`, `bar_opening`, `drink` | Bühnen, Auftritte, Bars, Öffnungszeiten, Getränkekarte                                                                                                            | noch nicht |
 
 Für Personalschlüssel, Einteilungsvorschläge, Gutscheine und Chat gibt es noch keine Tabellen.
 
 ## 8. Datenschutz und Sicherheit
 
-**Umgesetzt (Stand 23.12.2026):**
+**Umgesetzt (Stand 24.12.2026):**
 
 - Passwörter als Argon2id-Hash, Mindestlänge 10 Zeichen.
 - Sitzung als Cookie (`HttpOnly`, `SameSite=Lax`, mit HTTPS `Secure`), Laufzeit 180 Tage. Sie verlängert sich bei
@@ -295,6 +373,16 @@ Für Personalschlüssel, Einteilungsvorschläge, Gutscheine und Chat gibt es noc
 - Antworten der Schnittstelle tragen `Cache-Control: no-store`.
 - Das Protokoll nennt Anfragen ohne den Abfrageteil der Adresse (dort steht beim Zurücksetzen der Link) und Fehler des
   Mailservers ohne E-Mail-Adressen.
+- Bereichsleitungen sehen nur ihre eigenen Bereiche, die Orga sieht alle (LH-NF-06). Telefonnummern zeigt die Übersicht
+  nur bei bestätigten Einteilungen im Bereich und bis 4 Stunden nach der Schicht, Angaben zur Erfahrung nur, solange die
+  Eintragung auf Freigabe wartet. Das folgt dem Vorschlag im Lastenheft, offener Punkt 23, und ist noch zu bestätigen.
+- Den Bereich speichert das Gerät der Bereichsleitung höchstens 2 Tage und ohne Angaben zur Erfahrung. Er
+  verschwindet, sobald die App erfährt, dass die Person den Bereich nicht mehr leitet, und beim Kontowechsel. Wartende
+  Scans bleiben, bis der Server sie bekommen hat, längstens 3 Tage nach dem Scannen, abgelehnte höchstens 2 Tage. Beim
+  Abmelden löscht die App beide, bei wartenden erst nach Rückfrage. Lehnt der Server einen Scan ab, weil die Person den
+  Bereich nicht mehr leitet, löscht die App dessen QR-Inhalt.
+- Zum Erkennen einer Person ohne Verbindung bekommt das Gerät einen Hash ihres QR-Codes. Aus ihm lässt sich der Code
+  nicht berechnen: Das Token ist zufällig und 144 Bit lang.
 - Datenauskunft als Download im Profil und Löschen des Kontos mit allen zugehörigen Daten (LH-F-03).
 - Zustimmung zum Datenschutzhinweis bei der Registrierung, mit Zeitpunkt gespeichert.
 - E-Mails enthalten keine Texte, die Nutzer frei eingeben können. Die Anrede nennt deshalb keinen Namen.
@@ -306,9 +394,7 @@ Für Personalschlüssel, Einteilungsvorschläge, Gutscheine und Chat gibt es noc
 - Verzeichnis der Verarbeitungstätigkeiten, Rechtsgrundlagen, Texte für Datenschutzhinweis und Impressum
 - Vertrag zur Auftragsverarbeitung zwischen Verein und Auftragnehmer (Art. 28 DSGVO)
 - Löschkonzept (Lastenheft, offener Punkt 10). Bisher festgelegt: Benachrichtigungen und Hashes
-  erloschener Push-Abos 90 Tage.
-- Schutz der Telefonnummern (LH-NF-04): Heute sieht jede Person nur ihre eigene. Die Regeln für Bereichsleitung und
-  Orga kommen mit deren Ansichten.
+  erloschener Push-Abos 90 Tage, Einträge zu Check-in und Schichtende (`scan_event`) 7 Tage.
 - E-Mail-Adresse bei der Registrierung bestätigen lassen. Bisher wird sie nicht geprüft.
 - E-Mail-Adresse im Profil ändern (LH-F-03). Das kommt zusammen mit der Bestätigung: Mit einem Tippfehler in der neuen
   Adresse gingen sonst Schicht-Infos und Passwort-Links ins Leere.
@@ -368,7 +454,7 @@ sind offen. Die Dateien für Caddy und Docker gibt es noch nicht.
 
 Grundlage sind die Abnahmekriterien in Lastenheft Abschnitt 8. Der Testplan für die Abnahme ist offen.
 
-**Automatische Tests (Stand 23.12.2026):**
+**Automatische Tests (Stand 24.12.2026):**
 
 - Server: Vitest gegen eine eigene PostgreSQL-Testdatenbank (`apps/server/test`). Push-Dienste und Mailversand sind
   durch Attrappen ersetzt. Die Verschlüsselung der Push-Nachricht wird mit einem echten Entschlüsselungslauf geprüft.
@@ -377,22 +463,33 @@ Grundlage sind die Abnahmekriterien in Lastenheft Abschnitt 8. Der Testplan für
   „Pixel 7“ (Chromium) und „push“ (Chromium mit erlaubten Mitteilungen). Auf „iPhone 13“ und „Pixel 7“ laufen der
   Ablauf für Helfer mit Verbindung und das Abmelden mit und ohne Verbindung. Nur im Profil „Pixel 7“: Offline-Anzeige,
   Nachladen nach einem Start ohne Netz, Neustart bei nicht erreichbarem Server, Safe Areas, Kontowechsel über zwei Tabs
-  samt Offline-Speicher, eine vom Server beendete Sitzung, die Statusmeldung zu Push und der Installationshinweis. Nur
-  im Profil „push“: Empfang und Anzeige im Service Worker und die Push-Einstellungen bei erlaubten Mitteilungen.
+  samt Offline-Speicher, eine vom Server beendete Sitzung, die Statusmeldung zu Push, der Installationshinweis und die
+  Ansicht der Bereichsleitung. Dabei scannt der Test einen echten QR-Code über ein künstliches Kamerabild, mit und ohne
+  Verbindung. Er braucht frische Testdaten mit laufendem Festival (`pnpm db:seed -- --reset --live`). Nur im Profil
+  „push“: Empfang und Anzeige im Service Worker und die Push-Einstellungen bei erlaubten Mitteilungen.
 - Befehle: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm --filter @roa/web e2e` (siehe README).
-- Letzter Lauf am 23.12.2026: Lint und Typprüfung ohne Fehler, 469 Tests bestanden (gemeinsamer Code 9, Web-App 225,
-  Server 235). Ende-zu-Ende 14 bestanden in den Profilen „Pixel 7“ und „push“. Das Profil „iPhone 13“ (WebKit) lief an
-  diesem Tag nicht, zuletzt am 21.12.2026.
+- Letzter Lauf am 24.12.2026: Lint und Typprüfung ohne Fehler, 754 Tests bestanden (gemeinsamer Code 9, Web-App 421,
+  Server 324). Ende-zu-Ende 16 von 16 bestanden in den Profilen „Pixel 7“ und „push“. Das Profil „iPhone 13“ (WebKit)
+  lief an diesem Tag nicht, zuletzt am 21.12.2026.
 - Eine Prüfung der Benachrichtigungen im Dezember 2026 ergab 31 Befunde zu Sicherheit, Zustellung und Web-App. Eine
   zweite, unabhängige Prüfung hat 27 davon als behoben bestätigt und 4 als teilweise behoben. Sie fand rund 50 weitere
   Punkte, auch in den Korrekturen selbst. Drei weitere Durchgänge haben die Korrekturen geprüft und noch einmal rund 30
   meist kleinere Punkte gefunden. Alle bestätigten Punkte sind behoben, außer den in Abschnitt 4.4 als offen genannten
   und einem kurzen Anzeigefehler bei der Zahl der Geräte im Profil.
+- Die Ansicht der Bereichsleitung wurde am 23. und 24.12.2026 viermal unabhängig geprüft, in den letzten beiden
+  Runden nur noch die Korrekturen. Die Runden ergaben rund 50, 33, 19 und 7 Meldungen, mehrere davon doppelt. Alles
+  Bestätigte ist behoben, außer diesen Punkten mit geringer Auswirkung:
+  - Kann das Gerät Scans nicht speichern, sagt die App das nicht (Abschnitt 4.5).
+  - Nimmt jemand einen Eintrag in der Liste unter der Kamera zurück, steht oben bis zum nächsten Scan weiter das alte
+    Ergebnis.
+  - Wechselt eine Person zwischen zwei Bereichen, können sich ihre Zeiten überschneiden. Bei den geleisteten Stunden
+    (LH-F-41) darf diese Zeit nicht doppelt zählen.
 
 **Nicht durch Tests abgedeckt:**
 
 - Echte Geräte. Die Emulation ersetzt sie nicht. Zu prüfen sind vor allem: Installation auf dem Home-Bildschirm,
-  Push auf dem iPhone (iOS 18 und iOS 26) und auf Android, Firefox, das Verhalten ohne Empfang auf dem Gelände.
+  Push auf dem iPhone (iOS 18 und iOS 26) und auf Android, Kamera und Scannen auf beiden, auch bei Sonne und Dunkelheit,
+  Firefox, das Verhalten ohne Empfang auf dem Gelände.
 - Last (LH-NF-03).
 - Zustellung echter E-Mails an die großen Postfach-Anbieter.
 
@@ -411,6 +508,15 @@ Zu Abschnitt 4.4, gelesen am 21.12.2026:
 - Declarative Web Push in Firefox 162: https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/162
 - Abmelden eines Abos bei Apple: https://bugs.webkit.org/show_bug.cgi?id=249766
 - Erloschenes Abo in Firefox (gelesen am 23.12.2026): https://bugzilla.mozilla.org/show_bug.cgi?id=1486010
+
+Zu Abschnitt 4.5, gelesen am 23.12.2026:
+
+- Kamera in Web-Apps auf dem iPhone: Fehlerberichte 185448, 172200, 215884, 280394, 310349, 327237 und 332895 unter
+  https://bugs.webkit.org/show_bug.cgi?id= mit der jeweiligen Nummer. Mehrere davon sind Berichte einzelner Nutzer.
+- `BarcodeDetector`: https://github.com/mdn/browser-compat-data, https://caniuse.com/mdn-api_barcodedetector
+- Decoder: https://www.npmjs.com/package/zxing-wasm, https://github.com/zxing-cpp/zxing-cpp
+- Fotos der Messung: https://boofcv.org/index.php?title=Performance:QrCode,
+  https://boofcv.org/notwiki/regression/fiducial/qrcodes_v3.zip
 
 Zu Abschnitt 9, E-Mail-Versand:
 

@@ -105,7 +105,9 @@ export async function enqueueNotification(db: Database, input: EnqueueInput): Pr
 export async function loadShiftSnapshot(
   db: Database,
   assignmentId: string,
-): Promise<(ShiftSnapshot & { status: string; userId: string; checkedInAt: string | null }) | null> {
+): Promise<
+  (ShiftSnapshot & { status: string; userId: string; checkedInAt: string | null; decidedAt: string | null }) | null
+> {
   const row = await db
     .selectFrom('shift_assignment as x')
     .innerJoin('shift as s', 's.id', 'x.shift_id')
@@ -115,6 +117,7 @@ export async function loadShiftSnapshot(
       'x.status',
       'x.user_id as userId',
       'x.checked_in_at as checkedInAt',
+      'x.decided_at as decidedAt',
       's.id as shiftId',
       's.title as shiftTitle',
       's.starts_at as startsAt',
@@ -351,11 +354,32 @@ async function currentData(
     return { data: now }
   }
   if (row.kind === 'assignment_added' || row.kind === 'assignment_approved') {
-    // Inzwischen wieder ausgetragen: Die Nachricht wäre falsch.
+    // Inzwischen wieder ausgetragen oder die Freigabe zurückgenommen: Die Nachricht wäre falsch.
     const now = await loadShiftSnapshot(db, stored.assignmentId)
-    if (!now || now.status === 'cancelled') return { skip: 'assignment_inactive' }
+    if (now?.status !== 'confirmed') return { skip: 'assignment_inactive' }
+    // Freigabe zurückgenommen und neu erteilt: Über die neue gibt es eine eigene Nachricht.
+    if (stored.decidedAt && stored.decidedAt !== now.decidedAt) return { skip: 'decided_again' }
     // Die Schicht kann inzwischen verschoben sein. Wer eingeteilt hat, steht nur in den Angaben zum Ereignis.
     return { data: { ...now, source: stored.source } }
+  }
+  if (row.kind === 'assignment_reopened') {
+    const now = await loadShiftSnapshot(db, stored.assignmentId)
+    // Inzwischen neu entschieden: Darüber gibt es eine eigene Nachricht.
+    if (now?.status !== 'pending_approval') return { skip: 'assignment_inactive' }
+    // Nur nötig, wenn die Person zuletzt eine Zusage bekommen hat. Nicht die eigene Zeile ansehen: Nach einem Push ohne
+    // Bestätigung steht dort auch schon „sent“, und die Ersatz-E-Mail fiele aus.
+    const last = await db
+      .selectFrom('notification')
+      .select('kind')
+      .where('kind', 'in', ['assignment_approved', 'assignment_reopened'])
+      .where('id', '<>', row.id)
+      .where('user_id', '=', row.user_id)
+      .where(sql<boolean>`data->>'assignmentId' = ${stored.assignmentId}`)
+      .where((eb) => eb.or([eb('push_result', '=', 'sent'), eb('email_result', '=', 'sent')]))
+      .orderBy('created_at', 'desc')
+      .limit(1)
+      .executeTakeFirst()
+    return last?.kind === 'assignment_approved' ? { data: now } : { skip: 'not_announced' }
   }
   // Ausgetragen oder abgelehnt, aber inzwischen wieder in derselben Schicht: Die Nachricht wäre überholt, und die Person
   // hielte sich für ausgetragen.

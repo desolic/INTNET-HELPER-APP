@@ -71,7 +71,8 @@
     "assignment_not_approved": "Die Eintragung in diese Schicht ist noch nicht freigegeben.",
     "not_checked_in": "Für diese Schicht fehlt der Check-in.",
     "too_early": "Dafür ist es noch zu früh.",
-    "already_decided": "Darüber ist schon entschieden, oder die Person hat sich ausgetragen."
+    "already_decided": "Darüber ist schon entschieden, oder die Person hat sich ausgetragen.",
+    "newer_entry": "Das geht erst, wenn du den späteren Eintrag dieser Person zurücknimmst."
   },
   "fields": {
     "email": "E-Mail-Adresse",
@@ -262,24 +263,37 @@
     "approvals": "Offene Freigaben",
     "approve": "Freigeben",
     "reject": "Ablehnen",
-    "rejectConfirm": "Eintragung von {{name}} wirklich ablehnen? Die Person bekommt eine Nachricht.",
+    "rejectConfirm": "Eintragung von {{name}} wirklich ablehnen? Die Person bekommt eine Nachricht, außer die Schicht ist schon vorbei.",
+    "approved": "Freigegeben.",
+    "rejected": "Abgelehnt.",
+    "settled": "Schon entschieden, oder die Person hat sich ausgetragen.",
     "now": "Jetzt",
     "noShiftNow": "Gerade läuft keine Schicht.",
     "next": "Als Nächstes",
     "later": "Später",
     "nobody": "Noch niemand eingetragen.",
     "present": "{{count}} von {{required}} da",
+    "werePresent": "{{count}} von {{required}} waren da",
     "booked": "{{count}} von {{required}} eingeteilt",
     "unconfirmed": "{{count}} unbestätigt",
     "checkIn": "Einchecken",
     "checkOut": "Schichtende",
     "wasHere": "War da",
+    "left": "Ist gegangen",
     "undo": "Zurücknehmen",
+    "entered": {
+      "checkIn": "{{name}} ist eingecheckt.",
+      "checkOut": "Schichtende für {{name}} eingetragen.",
+      "wasHere": "Schicht für {{name}} nachgetragen.",
+      "left": "Schichtende für {{name}} in der Schicht davor eingetragen.",
+      "undo": "Eintrag für {{name}} zurückgenommen."
+    },
     "presence": {
       "pending": "Wartet auf Freigabe",
       "expected": "Eingeteilt",
       "scanned": "Gescannt, wird gesendet",
       "continuing": "Bleibt nach der Schicht davor?",
+      "unsure": "Fehlt? War in der Schicht davor da",
       "late": "Noch nicht da",
       "missing": "Fehlt",
       "here": "Da seit",
@@ -302,6 +316,7 @@
       },
       "foreign": "Das ist kein QR-Code aus der Helfer-App.",
       "queued": "Erfasst um {{time}} Uhr. Wird gesendet, sobald der Server erreichbar ist.",
+      "sent": "Gesendet. Den Stand siehst du unten in der Liste.",
       "done": {
         "check_in": "Eingecheckt um {{time}} Uhr für die Schicht {{shift}} Uhr.",
         "check_out": "Schichtende um {{time}} Uhr. Schicht {{shift}} Uhr geleistet."
@@ -312,13 +327,19 @@
       },
       "leaving": "Geht jetzt",
       "undone": "Zurückgenommen.",
+      "failed": "„{{label}}“ hat bei {{name}} nicht geklappt. {{error}}",
       "checkedOut": "Schichtende eingetragen.",
       "nextShift": "Hier gibt es gerade keine passende Schicht. Eingeteilt: {{area}}, {{time}} Uhr.",
+      "refused": {
+        "not_checked_in": "Für die Schicht {{shift}} Uhr fehlt der Check-in.",
+        "assignment_not_approved": "Die Eintragung in die Schicht {{shift}} Uhr ist noch nicht freigegeben."
+      },
       "unknownPerson": "Unbekannte Person",
       "rejected": "{{name}}, gescannt um {{time}} Uhr: nicht eingetragen",
       "tooOld": "Der Scan ist älter als einen Tag. Trag die Schicht unter „Vorbei“ von Hand nach.",
       "resend": "Noch einmal senden",
       "dismiss": "Erledigt",
+      "toArea": "Zum Bereich",
       "waiting_one": "Ein Scan wartet auf Verbindung.",
       "waiting_other": "{{count}} Scans warten auf Verbindung.",
       "noReader": "Zum Scannen fehlt noch ein Teil der App. Sobald du Verbindung hast, lädt er von selbst."

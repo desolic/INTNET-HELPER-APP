@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
+import { fakeCamera, hold } from './camera'
 
 /**
  * Notch, Dynamic Island, Kamera-Aussparungen, Home-Indikator und Gestenleiste: Die App nutzt viewport-fit=cover und
@@ -109,14 +110,13 @@ test('Safe Area im Scanner der Bereichsleitung, der ohne Kopfzeile und Navigatio
   browserName,
 }) => {
   test.skip(browserName !== 'chromium', 'Die Simulation der Abstände gibt es nur im DevTools-Protokoll von Chromium.')
-  // Mit Bild: Dann liegt auch der Knopf zum Neustarten über der Kamera.
-  await page.addInitScript(() => {
-    const canvas = document.createElement('canvas')
-    canvas.getContext('2d')
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: { getUserMedia: async () => canvas.captureStream(5) },
-    })
-  })
+  // Mit Bild und Ergebnis: Dann liegen auch die Knöpfe „Kamera neu starten“ und „Zurücknehmen“ über der Kamera.
+  await fakeCamera(page)
+  const [startsAt, endsAt] = [-1, 1].map((hours) => new Date(Date.now() + hours * 3_600_000).toISOString())
+  const displayName = 'Testhelfer mit einem ziemlich langen Namen'
+  const times = { startsAt, endsAt, checkedInAt: startsAt, checkedOutAt: null }
+  const json = { action: 'check_in', assignment: { id: 'x', displayName, title: null, ...times } }
+  await page.route('**/api/lead/scan', (route) => route.fulfill({ json }))
   await page.goto('/anmelden')
   await page.getByLabel('E-Mail-Adresse').fill('bl-hauptbar@example.org')
   await page.getByLabel('Passwort').fill('testpasswort-123')
@@ -125,6 +125,9 @@ test('Safe Area im Scanner der Bereichsleitung, der ohne Kopfzeile und Navigatio
   await page.getByRole('link', { name: 'QR-Code scannen' }).click()
   await expect(page.getByRole('button', { name: 'Kamera neu starten' })).toBeVisible()
   await expect(page.getByText(/^Stand /)).toBeVisible()
+  await hold(page, `ROA1:${'testhelfer'.padEnd(24, '0')}`)
+  const undo = page.locator('.scanner-result').getByRole('button', { name: 'Zurücknehmen' })
+  await expect(undo).toBeVisible()
 
   for (const s of scenarios) {
     await page.setViewportSize({ width: s.width, height: s.height })
@@ -140,7 +143,45 @@ test('Safe Area im Scanner der Bereichsleitung, der ohne Kopfzeile und Navigatio
     const camera = await page.locator('.scanner-camera').boundingBox()
     const list = await page.locator('.scanner-list').boundingBox()
     expect(camera?.height, `${s.name}: Höhe der Kamera`).toBeGreaterThan(150)
+    // Über dem Ergebnis bleibt vom Bild genug frei, um den nächsten Code zu treffen.
+    const result = await page.locator('.scanner-result').boundingBox()
+    expect((result?.y ?? 0) - (camera?.y ?? 0), `${s.name}: freies Kamerabild`).toBeGreaterThan(100)
     expect(list?.height, `${s.name}: Höhe der Liste`).toBeGreaterThan(100)
     await page.screenshot({ path: `test-results/screens/scanner-${s.name}.png` })
+  }
+
+  // Auf kleinen Bildschirmen und mit großer Schrift passt nicht alles in das Ergebnis. Der Knopf und nach einem Fehler
+  // der Grund stehen trotzdem ohne Scrollen da, und über dem Ergebnis bleibt Kamerabild frei.
+  await page.route('**/api/lead/assignments/x/attendance', (route) => route.abort())
+  await setInsets(page, { top: 0, right: 0, bottom: 0, left: 0 })
+  await undo.click()
+  const alert = page.locator('.scanner-result .alert')
+  await expect(alert).toBeVisible()
+  for (const [width, height, fontSize] of [
+    [320, 568, 16],
+    [390, 664, 16],
+    [844, 390, 16],
+    [390, 844, 24],
+    [390, 844, 32],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await page.evaluate((px) => {
+      document.documentElement.style.fontSize = `${px}px`
+    }, fontSize)
+    const name = `${width} x ${height}, Schrift ${fontSize}px`
+    const camera = await page.locator('.scanner-camera').boundingBox()
+    const result = await page.locator('.scanner-result').boundingBox()
+    const [top, bottom] = [result?.y ?? 0, (result?.y ?? 0) + (result?.height ?? 0)]
+    expect(top - (camera?.y ?? 0), `${name}: freies Kamerabild`).toBeGreaterThan(90)
+    const button = await undo.boundingBox()
+    expect(button?.y ?? 0, `${name}: Knopf oben sichtbar`).toBeGreaterThanOrEqual(top)
+    expect((button?.y ?? 0) + (button?.height ?? 0), `${name}: Knopf unten sichtbar`).toBeLessThanOrEqual(bottom + 0.5)
+    const reason = await alert.boundingBox()
+    expect(reason?.y ?? 0, `${name}: Meldung beginnt im Bild`).toBeGreaterThanOrEqual(top)
+    const covered = (reason?.y ?? 0) + (reason?.height ?? 0) - (button?.y ?? 0)
+    // Bei doppelter Schriftgröße darf ein Rest der Meldung erst nach dem Scrollen kommen.
+    const hidden = fontSize > 24 ? 0.4 : 0
+    expect(covered / (reason?.height ?? 1), `${name}: verdeckter Teil der Meldung`).toBeLessThanOrEqual(hidden)
+    await page.screenshot({ path: `test-results/screens/scanner-fehler-${width}x${height}-${fontSize}.png` })
   }
 })

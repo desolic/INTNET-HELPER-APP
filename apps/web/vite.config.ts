@@ -15,8 +15,8 @@ export default defineConfig({
       injectManifest: {
         // Klassisches Skript statt ES-Modul, damit auch ältere Browser den Service Worker laden.
         rollupFormat: 'iife',
-        // Ohne wasm: Den Decoder für QR-Codes speichern nur Geräte, die ihn brauchen (src/lib/qr-reader.ts).
-        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        // wasm ist der Decoder für QR-Codes. Der Service Worker behandelt ihn gesondert.
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,wasm}'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
       manifest: {

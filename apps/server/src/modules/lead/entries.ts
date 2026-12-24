@@ -1,7 +1,8 @@
 import type { ScanType } from '@roa/shared'
+import { sql } from 'kysely'
 import type { Database } from '../../db/index.js'
 import { ApiError } from '../../lib/errors.js'
-import type { AttendancePlan } from './attendance.js'
+import type { AttendanceUpdate } from './attendance.js'
 import type { LockedAttendance } from './queries.js'
 
 /**
@@ -9,8 +10,16 @@ import type { LockedAttendance } from './queries.js'
  * gesperrt sind (lockAttendance).
  */
 
-/** Zeiten einer Einteilung vor einem Eintrag, wie in scan_event.before gespeichert */
-type Before = Pick<LockedAttendance, 'id' | 'checkedInAt' | 'checkedInBy' | 'checkedOutAt' | 'checkedOutBy'>
+type Times = Pick<LockedAttendance, 'checkedInAt' | 'checkedInBy' | 'checkedOutAt' | 'checkedOutBy'>
+/** Was ein Eintrag an einer Einteilung geändert hat, mit den Zeiten davor, wie in scan_event.before gespeichert */
+type Before = { id: string } & Partial<Times>
+
+/** Zeile aus scan_event, die sich noch zurücknehmen lässt */
+interface Saved {
+  clientId: string
+  assignmentId: string | null
+  before: Before[]
+}
 
 interface Entry {
   /** Bei einem Scan die Kennung vom Gerät */
@@ -26,29 +35,30 @@ export async function saveEntry(
   trx: Database,
   { clientId, type, at, by }: Entry,
   target: LockedAttendance,
-  updates: Extract<AttendancePlan, { updates: unknown }>['updates'],
+  updates: AttendanceUpdate[],
   list: LockedAttendance[],
 ): Promise<void> {
   const before: Before[] = []
   for (const { id, checkedInAt, checkedOutAt } of updates) {
     const old = list.find((a) => a.id === id)
     if (!old) continue
+    // Wer eingetragen hat, steht nur dort, wo sich etwas geändert hat.
+    const cameIn = checkedInAt !== old.checkedInAt
+    const left = checkedOutAt !== old.checkedOutAt
     before.push({
       id,
-      checkedInAt: old.checkedInAt,
-      checkedInBy: old.checkedInBy,
-      checkedOutAt: old.checkedOutAt,
-      checkedOutBy: old.checkedOutBy,
+      ...(cameIn && { checkedInAt: old.checkedInAt, checkedInBy: old.checkedInBy }),
+      ...(left && { checkedOutAt: old.checkedOutAt, checkedOutBy: old.checkedOutBy }),
     })
     await setTimes(trx, {
       id,
-      checkedInAt,
-      // Wer eingetragen hat, steht nur dort, wo sich etwas geändert hat.
-      checkedInBy: checkedInAt === old.checkedInAt ? old.checkedInBy : by,
-      checkedOutAt,
-      checkedOutBy: checkedOutAt === old.checkedOutAt ? old.checkedOutBy : by,
+      ...(cameIn && { checkedInAt, checkedInBy: by }),
+      ...(left && { checkedOutAt, checkedOutBy: by }),
     })
   }
+  // Ein früherer Scan, der verspätet ankommt, verbessert nur die Zeit eines Check-ins. „Zurücknehmen“ meint den ganzen
+  // Check-in, also den Eintrag davor. Gespeichert ist deshalb nur, was sich an anderen Schichten geändert hat.
+  const correction = type === 'check_in' && target.checkedInAt !== null
   await trx
     .insertInto('scan_event')
     .values({
@@ -57,7 +67,7 @@ export async function saveEntry(
       type,
       scanned_at: new Date(at).toISOString(),
       scanned_by: by,
-      before: JSON.stringify(before),
+      before: JSON.stringify(correction ? before.filter((b) => b.id !== target.id) : before),
     })
     .execute()
 }
@@ -78,7 +88,7 @@ export async function undoEntry(
 
   const rows = await trx
     .selectFrom('scan_event')
-    .select(['client_id as clientId', 'before'])
+    .select(['client_id as clientId', 'assignment_id as assignmentId', 'before'])
     .where(
       'assignment_id',
       'in',
@@ -87,31 +97,60 @@ export async function undoEntry(
     .where('before', 'is not', null)
     .orderBy('seq', 'desc')
     .execute()
-  const entries = rows.map((row) => ({ clientId: row.clientId, before: row.before as unknown as Before[] }))
-  const index = entries.findIndex((e) => e.before.some((b) => b.id === target.id))
+  const entries = rows.map((row) => ({ ...row, before: row.before as unknown as Before[] }))
+  // Der Eintrag, seit dem die Zeit dasteht. Spätere können sie nur verschoben haben.
+  const time = type === 'check_in' ? 'checkedInAt' : 'checkedOutAt'
+  const index = entries.findIndex((e) => e.before.some((b) => b.id === target.id && b[time] === null))
   const entry = entries[index]
   if (!entry) {
     // Einträge werden nach einer Woche gelöscht (deleteOldScans). Dann bleibt nur diese eine Schicht.
     const cleared =
       type === 'check_in' ? { checkedInAt: null, checkedInBy: null } : { checkedOutAt: null, checkedOutBy: null }
-    return setTimes(trx, { ...target, ...cleared })
+    return setTimes(trx, { id: target.id, ...cleared })
   }
+  const newer = entries.slice(0, index)
+  const isCorrection = (e: Saved) => e.before.every((b) => b.id !== e.assignmentId)
   const ids = entry.before.map((b) => b.id)
-  if (entries.slice(0, index).some((e) => e.before.some((b) => ids.includes(b.id))))
+  // Auch eine Korrektur kann ein Schichtende eingetragen haben. Ohne den Check-in dazu darf es nicht stehen bleiben.
+  const leavesEnd = (b: Before) =>
+    b.checkedInAt === null && b.checkedOutAt === undefined && list.find((a) => a.id === b.id)?.checkedOutAt
+  if (entry.before.some(leavesEnd) || newer.some((e) => !isCorrection(e) && e.before.some((b) => ids.includes(b.id))))
     throw new ApiError(409, 'newer_entry')
+  // Spätere Korrekturen dieses Check-ins (siehe saveEntry) gehören dazu, die neueste zuerst.
+  const moved = entry.before.filter((b) => b.checkedInAt !== undefined).map((b) => b.id)
+  const corrections = newer.filter((e) => isCorrection(e) && moved.includes(e.assignmentId ?? ''))
+  for (const before of corrections.flatMap((e) => e.before)) {
+    const now = list.find((a) => a.id === before.id)
+    // Was inzwischen zurückgenommen ist, trägt eine Korrektur nicht wieder ein.
+    const { checkedInAt, checkedInBy, checkedOutAt, checkedOutBy } = before
+    await setTimes(trx, {
+      id: before.id,
+      ...(now?.checkedInAt && { checkedInAt, checkedInBy }),
+      ...(now?.checkedOutAt && { checkedOutAt, checkedOutBy }),
+    })
+  }
   for (const before of entry.before) await setTimes(trx, before)
-  // Die Zeile bleibt: Sendet ein Handy denselben Scan noch einmal, zählt er nicht wieder.
-  await trx.updateTable('scan_event').set({ before: null }).where('client_id', '=', entry.clientId).execute()
+  // Die Zeilen bleiben: Sendet ein Handy denselben Scan noch einmal, zählt er nicht wieder.
+  await trx
+    .updateTable('scan_event')
+    .set({ before: null })
+    .where(
+      'client_id',
+      'in',
+      [entry, ...corrections].map((e) => e.clientId),
+    )
+    .execute()
 }
 
+/** Setzt nur die angegebenen Zeiten. */
 async function setTimes(trx: Database, { id, checkedInAt, checkedInBy, checkedOutAt, checkedOutBy }: Before) {
+  // Wer früher eingetragen hat, kann sein Konto inzwischen gelöscht haben. Dann bleibt das Feld leer.
+  const account = (by: string | null = null) => sql<string | null>`(select id from app_user where id = ${by})`
   await trx
     .updateTable('shift_assignment')
     .set({
-      checked_in_at: checkedInAt,
-      checked_in_by: checkedInBy,
-      checked_out_at: checkedOutAt,
-      checked_out_by: checkedOutBy,
+      ...(checkedInAt !== undefined && { checked_in_at: checkedInAt, checked_in_by: account(checkedInBy) }),
+      ...(checkedOutAt !== undefined && { checked_out_at: checkedOutAt, checked_out_by: account(checkedOutBy) }),
       updated_at: new Date().toISOString(),
     })
     .where('id', '=', id)

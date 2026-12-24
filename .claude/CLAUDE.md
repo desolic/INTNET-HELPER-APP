@@ -56,7 +56,7 @@ Diese Datei hält fest, was recherchiert, geprüft, entschieden und noch offen i
 Eine Helfer- und Festival-App für das Römersee Open Air: Schichten und Infos für Helfer, Steuerung für Bereichsleitungen
 und Orga, Programm und Infos für Besucher.
 
-## Projektstand (23.12.2026)
+## Projektstand (24.12.2026)
 
 - Auftraggeber ist der Römersee Kulturverein, Auftragnehmer der Nutzer.
 - Erste Version zum Festival im **Sommer 2027**. Betrieb und Wartung mehrjährig durch den Auftragnehmer.
@@ -64,7 +64,7 @@ und Orga, Programm und Infos für Besucher.
   die letzten Ausgaben waren 2024 und 2026. Dann wäre das nächste Festival erst 2028 (Lastenheft, offener Punkt 12).
 - Anforderungen aufgenommen: [`docs/lastenheft.md`](docs/lastenheft.md) (v0.2, Entwurf vom 21.12.2026,
   Bestätigung durch den Verein steht aus).
-- Pflichtenheft: [`docs/pflichtenheft.md`](docs/pflichtenheft.md) (v0.3 vom 23.12.2026). Es enthält die Bewertung der
+- Pflichtenheft: [`docs/pflichtenheft.md`](docs/pflichtenheft.md) (v0.3 vom 24.12.2026). Es enthält die Bewertung der
   Lösungswege, die Entscheidung vom 10.12.2026, Architektur, Datenmodell, Benachrichtigungen, Check-in, Sicherheit und
   den Stand je Anforderung.
 - Kern-Anforderungen:
@@ -94,7 +94,7 @@ und Orga, Programm und Infos für Besucher.
   dieselbe Struktur ohne dieses Kennzeichen (`apps/server/src/lib/push.ts`).
   Geprüft mit Unit-Tests und in Chromium (Emulation).
   **Auf echten Geräten, vor allem auf dem iPhone, ist Push noch nicht getestet.**
-- Umgesetzt am 23.12.2026: Ansicht der Bereichsleitung mit Übersicht, Freigaben, Check-in und Schichtende per QR-Code
+- Umgesetzt am 24.12.2026: Ansicht der Bereichsleitung mit Übersicht, Freigaben, Check-in und Schichtende per QR-Code
   oder von Hand, Scans auch ohne Verbindung (LH-F-14, -30, -40, -80, -82, Teile von LH-F-31 und -81). Regeln und Grenzen
   stehen im Pflichtenheft, Abschnitt 4.5. **Kamera und Scannen sind auf echten Geräten noch nicht getestet.**
 - Orga-Verwaltung und Besucherteil sind noch Platzhalter.
@@ -357,10 +357,22 @@ pnpm-Monorepo (Node ab 22 laut `package.json`, `.nvmrc` nennt 26): `apps/server`
 Neueste zuerst. Jede Änderung am Repo bringt ihren Eintrag im selben Commit mit. Die Commit-Kennung eines Eintrags
 wird mit der nächsten Änderung nachgetragen, weil sie vor dem Commit nicht feststeht.
 
-- **23.12.2026** Zwischenstand, noch nicht fertig und nicht lauffähig geprüft: Ansicht der Bereichsleitung (LH-F-14, -30,
-  -31, -40, -80 bis -82): Übersicht je Bereich mit Besetzung, Check-ins und Telefonnummern, Freigaben, QR-Scanner und Einträge von Hand. Scans ohne Verbindung merkt sich das Gerät
-  und sendet sie nach. Neue Abhängigkeit `zxing-wasm` zum Lesen der Codes. Testdaten mit laufendem Festival
-  (`pnpm db:seed -- --reset --live`). Der Schichtplan zeigt keine Schichten mehr, die schon begonnen haben.
+- **24.12.2026** Ansicht der Bereichsleitung nach vier unabhängigen Prüfungen überarbeitet, Korrekturen am Verhalten mit
+  Test. Server: durchgehend geleistete Folgeschichten ohne Lücke, ein früherer nachgereichter Scan gewinnt, „Zurücknehmen“
+  stellt auch die Schicht davor wieder her (Migration `0005`), Freigaben lassen sich zurücknehmen. War die Zusage schon
+  verschickt, bekommt die Person dazu eine Nachricht (Migration `0006`).
+  Web-App: Scans bleiben bei Serverfehlern und mehreren Tabs erhalten, bei vollem Speicher, solange die App offen ist.
+  Abgelehnte stehen mit passendem Knopf auch auf der Startseite, bis sie erledigt sind. Scheitert ein Eintrag von Hand
+  ohne Verbindung, steht die Meldung sofort da, mehrere stehen untereinander. Zwei Codes im Bild, der Decoder kommt mit
+  einem Update der App mit, Scanner für Querformat und große Schrift, wartende Scans bleiben höchstens 3 Tage auf dem
+  Gerät. Pflichtenheft 0.3.
+  `glob` für das Bauen der App auf Version 14 gehoben, weil die von `workbox-build` verlangte Version bekannte
+  Schwachstellen hat.
+- **23.12.2026** `0dcf6d1` Zwischenstand der Ansicht für Bereichsleitungen (LH-F-14, -30, -31, -40, -80 bis -82):
+  Übersicht je Bereich mit Besetzung, Check-ins und Telefonnummern, Freigaben, QR-Scanner und Einträge von Hand. Scans
+  ohne Verbindung merkt sich das Gerät und sendet sie nach. Neue Abhängigkeit `zxing-wasm` zum Lesen der Codes.
+  Testdaten mit laufendem Festival (`pnpm db:seed -- --reset --live`). Der Schichtplan zeigt keine Schichten mehr, die
+  schon begonnen haben.
 - **23.12.2026** `c4b0370` Pull Request #2 (App-Grundgerüst) nach `main` übernommen.
 - **23.12.2026** `6530708` Weitere Befunde aus der Prüfung behoben, auch ältere, jede Korrektur mit Test.
   Server: Reihenfolge der Zustellung (erst Nachrichten ohne Push-Versuch, dann die übrigen fälligen E-Mails, darin

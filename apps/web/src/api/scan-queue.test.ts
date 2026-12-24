@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
+import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type ApiRequestError, post } from './client'
 import type { QueuedScan } from './scan-queue'
 
-const store = vi.hoisted(() => ({ data: new Map<string, unknown>(), broken: false }))
+const store = vi.hoisted(() => ({ data: new Map<string, unknown>(), broken: false, writing: Promise.resolve() }))
 vi.mock('idb-keyval', () => ({
   update: vi.fn(async (key: string, updater: (old: unknown) => unknown) => {
+    await store.writing
     if (store.broken) throw new Error('IndexedDB nicht verfügbar')
     store.data.set(key, updater(store.data.get(key)))
   }),
@@ -48,6 +50,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
   store.data.clear()
   store.broken = false
+  store.writing = Promise.resolve()
   vi.mocked(post).mockReset().mockResolvedValue({ action: 'check_in' })
   // Wie im Browser: immer nur einer mit derselben Sperre
   let last: Promise<unknown> = Promise.resolve()
@@ -61,7 +64,10 @@ beforeEach(() => {
     },
   })
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 describe('Warteschlange für Scans (LH-NF-02)', () => {
   it('sendet auch nach einem Neustart der App, den ältesten zuerst und mit dem aktuellen Alter', async () => {
@@ -75,12 +81,14 @@ describe('Warteschlange für Scans (LH-NF-02)', () => {
     vi.mocked(post).mockResolvedValue({ action: 'check_in' })
     vi.setSystemTime(NOW + 10 * MINUTE)
     const answered: string[] = []
-    await app.sendScans('ich', (s, error) => answered.push(`${s.clientId} ${error?.code ?? 'ok'}`))
+    await app.sendScans('ich', (s, a) =>
+      answered.push(`${s.clientId} ${'error' in a ? a.error.code : a.result.action}`),
+    )
     expect(vi.mocked(post).mock.calls.map(([path, body]) => [path, body])).toEqual([
       ['/lead/scan', { clientId: 'frueh', accountId: 'ich', areaId: 1, qrPayload: 'ROA1:frueh', ageSeconds: 900 }],
       ['/lead/scan', { clientId: 'spaet', accountId: 'ich', areaId: 1, qrPayload: 'ROA1:spaet', ageSeconds: 660 }],
     ])
-    expect(answered).toEqual(['frueh ok', 'spaet ok'])
+    expect(answered).toEqual(['frueh check_in', 'spaet check_in'])
     expect(stored()).toEqual([])
   })
 
@@ -89,8 +97,8 @@ describe('Warteschlange für Scans (LH-NF-02)', () => {
     [401, 'unauthorized'],
     [408, 'unknown'],
     [429, 'rate_limited'],
-    [500, 'internal_error'],
     [502, 'unknown'],
+    [503, 'unknown'],
   ])('hält bei %i an und versucht es später mit derselben Kennung', async (status, code) => {
     const app = await startApp()
     await app.queueScan(scan('a', 2))
@@ -100,7 +108,9 @@ describe('Warteschlange für Scans (LH-NF-02)', () => {
     const onAnswer = vi.fn()
     await app.sendScans('ich', onAnswer)
     expect(sent()).toEqual(['a'])
-    expect(onAnswer).toHaveBeenCalledWith(expect.objectContaining({ clientId: 'a' }), expect.objectContaining({ code }))
+    expect(onAnswer).toHaveBeenCalledWith(expect.objectContaining({ clientId: 'a' }), {
+      error: expect.objectContaining({ code }),
+    })
     expect(stored().map((s) => s.error)).toEqual([undefined, undefined])
 
     await app.sendScans('ich', onAnswer)
@@ -118,7 +128,11 @@ describe('Warteschlange für Scans (LH-NF-02)', () => {
       await app.sendScans('ich', () => undefined)
       expect(sent()).toEqual(['a', 'b'])
       expect(stored()).toMatchObject([
-        { clientId: 'a', error: { code: 'grund', details: { displayName: 'Testhelfer' } } },
+        {
+          clientId: 'a',
+          qrPayload: 'ROA1:a',
+          error: { code: 'grund', details: { displayName: 'Testhelfer' }, at: NOW },
+        },
       ])
 
       // Ein abgelehnter Scan geht erst wieder raus, wenn es jemand will.
@@ -162,15 +176,117 @@ describe('Warteschlange für Scans (LH-NF-02)', () => {
     expect(stored()).toHaveLength(0)
   })
 
-  it('löscht Scans nach zwei Tagen', async () => {
+  it('löscht abgelehnte Scans zwei Tage nach der Antwort, wartende drei Tage nach dem Scannen (LH-NF-04)', async () => {
+    const DAY = 24 * 60 * MINUTE
     const app = await startApp()
-    await app.queueScan(scan('a', 0))
-    vi.setSystemTime(NOW + 48 * 60 * MINUTE - 1)
-    await app.loadScans()
+    const { post } = await import('./client')
+    await app.queueScan(scan('abgelehnt', 24 * 60))
+    vi.mocked(post).mockRejectedValueOnce(await fail(409, 'grund'))
+    await app.sendScans('ich', () => undefined)
+    // Die Person ist inzwischen abgemeldet, etwa weil sie anderswo ihr Passwort geändert hat.
+    await app.queueScan(scan('wartet', 0, { accountId: 'andere' }))
+    const left = async (at: number) => {
+      vi.setSystemTime(NOW + at)
+      await app.loadScans()
+      return stored().map((s) => s.clientId)
+    }
+    expect(await left(2 * DAY - 1)).toEqual(['abgelehnt', 'wartet'])
+    expect(await left(2 * DAY)).toEqual(['wartet'])
+    expect(await left(3 * DAY - 1)).toEqual(['wartet'])
+    expect(await left(3 * DAY)).toEqual([])
+  })
+
+  it('sendet bei einem Serverfehler zu einer Person trotzdem die Scans der anderen, ihre eigenen nicht', async () => {
+    const app = await startApp()
+    await app.queueScan(scan('a', 3))
+    await app.queueScan(scan('a-geht', 2, { qrHash: 'hash-a' }))
+    await app.queueScan(scan('b', 1))
+    const { post } = await import('./client')
+    vi.mocked(post).mockRejectedValueOnce(await fail(500, 'internal_error'))
+    await app.sendScans('ich', () => undefined)
+    expect(sent()).toEqual(['a', 'b'])
+    expect(stored().map((s) => s.clientId)).toEqual(['a', 'a-geht'])
+    await app.sendScans('ich', () => undefined)
+    expect(sent()).toEqual(['a', 'b', 'a', 'a-geht'])
+  })
+
+  it('behält ohne Recht für den Bereich keinen QR-Inhalt (LH-NF-04)', async () => {
+    const app = await startApp()
+    await app.queueScan(scan('a', 1))
+    const { post } = await import('./client')
+    vi.mocked(post).mockRejectedValueOnce(await fail(403, 'forbidden'))
+    await app.sendScans('ich', () => undefined)
+    expect(stored()).toMatchObject([{ clientId: 'a', qrPayload: '', error: { code: 'forbidden' } }])
+  })
+
+  it('sendet nur den gewünschten Scan noch einmal', async () => {
+    const app = await startApp()
+    await app.queueScan(scan('a', 2))
+    await app.queueScan(scan('b', 1))
+    const { post } = await import('./client')
+    vi.mocked(post).mockRejectedValue(await fail(409, 'grund'))
+    await app.sendScans('ich', () => undefined)
+    await app.retryScan('a')
+    expect(stored().map((s) => [s.clientId, s.error?.code])).toEqual([
+      ['a', undefined],
+      ['b', 'grund'],
+    ])
+  })
+
+  it('gibt nach 8 Sekunden ohne Antwort auf und nennt kein Alter unter null', async () => {
+    const app = await startApp()
+    // Die Uhr des Geräts wurde inzwischen zurückgestellt.
+    await app.queueScan(scan('a', -5))
+    const { post } = await import('./client')
+    vi.useFakeTimers({ now: NOW })
+    vi.mocked(post).mockImplementation(
+      (_path, _body, signal) =>
+        new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('abgebrochen')))),
+    )
+    const onAnswer = vi.fn()
+    const run = app.sendScans('ich', onAnswer)
+    await vi.advanceTimersByTimeAsync(7_999)
+    expect(vi.mocked(post).mock.calls[0]?.[1]).toMatchObject({ ageSeconds: 0 })
+    expect(onAnswer).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await run
+    expect(onAnswer.mock.calls[0]?.[1]).toMatchObject({ error: { code: 'network' } })
     expect(stored()).toHaveLength(1)
-    vi.setSystemTime(NOW + 48 * 60 * MINUTE)
-    await app.loadScans()
-    expect(stored()).toHaveLength(0)
+  })
+
+  it('fragt nach einer unvollständigen Antwort noch einmal', async () => {
+    const app = await startApp()
+    await app.queueScan(scan('a', 1))
+    const { post } = await import('./client')
+    vi.mocked(post).mockResolvedValueOnce(null)
+    await app.sendScans('ich', () => undefined)
+    expect(stored()).toHaveLength(1)
+    await app.sendScans('ich', () => undefined)
+    expect(sent()).toEqual(['a', 'a'])
+    expect(stored()).toEqual([])
+  })
+
+  it('zeigt einen Scan sofort und merkt sich die Antwort zu jedem', async () => {
+    const app = await startApp()
+    const { result } = renderHook(app.useScanState)
+    let written = () => {}
+    store.writing = new Promise((resolve) => {
+      written = resolve
+    })
+    act(() => void app.queueScan(scan('a', 2)))
+    expect(result.current.scans.map((s) => s.clientId)).toEqual(['a'])
+    expect(stored()).toEqual([])
+    written()
+    await act(() => app.queueScan(scan('b', 1)))
+    // Zweimal dieselbe Kennung ist derselbe Scan.
+    await act(() => app.queueScan(scan('b', 1)))
+    expect(stored()).toHaveLength(2)
+    const { post } = await import('./client')
+    vi.mocked(post).mockImplementation(async (_path, body) => ({ action: (body as { clientId: string }).clientId }))
+    await act(() => app.sendScans('ich', () => undefined))
+    expect(result.current).toEqual({ scans: [], answers: { a: { action: 'a' }, b: { action: 'b' } } })
+    await act(() => app.forgetScans('ich'))
+    expect(result.current.answers).toEqual({})
   })
 
   it('funktioniert ohne IndexedDB, solange die App offen ist', async () => {
@@ -180,5 +296,25 @@ describe('Warteschlange für Scans (LH-NF-02)', () => {
     await app.queueScan(scan('b', 1))
     await app.sendScans('ich', () => undefined)
     expect(sent()).toEqual(['a', 'b'])
+  })
+
+  it('verliert keinen Scan, wenn das Speichern zwischendurch scheitert', async () => {
+    const app = await startApp()
+    await app.queueScan(scan('a', 3))
+    store.broken = true
+    await app.queueScan(scan('b', 2))
+    store.broken = false
+    await app.queueScan(scan('c', 1))
+    expect(stored().map((s) => s.clientId)).toEqual(['a', 'b', 'c'])
+
+    // Ebenso beim Entfernen: Ein gesendeter Scan kommt nicht zurück.
+    const { post } = await import('./client')
+    vi.mocked(post).mockImplementation(async (_path, body) => {
+      store.broken = (body as { clientId: string }).clientId === 'a'
+      return { action: 'check_in' }
+    })
+    await app.sendScans('ich', () => undefined)
+    expect(sent()).toEqual(['a', 'b', 'c'])
+    expect(stored()).toEqual([])
   })
 })

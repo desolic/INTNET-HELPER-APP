@@ -4,7 +4,7 @@ import { del, get } from 'idb-keyval'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router/dom'
-import { CACHE_BUSTER, writeOfflineCache } from './api/offline-cache'
+import { CACHE_BUSTER, dropExpiredLeadAreas, writeOfflineCache } from './api/offline-cache'
 import { OFFLINE_CACHE_KEY, qk, syncAccountAcrossTabs } from './api/queries'
 import { createQueryClient, refetchAfterOfflineStart } from './api/query-client'
 import { ToastProvider } from './components/Toast'
@@ -59,6 +59,7 @@ createRoot(root).render(
       client={queryClient}
       persistOptions={{ persister, maxAge: 30 * 24 * 60 * 60_000, buster: CACHE_BUSTER }}
       onSuccess={() => {
+        dropExpiredLeadAreas(queryClient)
         cacheRestored = true
       }}
     >

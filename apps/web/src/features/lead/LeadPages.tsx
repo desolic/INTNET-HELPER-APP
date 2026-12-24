@@ -6,6 +6,7 @@ import { Alert, Card, NotLoaded, Page } from '../../components/ui'
 import { RequireAccount } from '../helper/HelperLayout'
 import { NotFoundPage } from '../NotFoundPage'
 import { AreaOverview } from './AreaOverview'
+import { RejectedScans } from './RejectedScans'
 import { ScanPage } from './ScanPage'
 
 /** Rahmen der Ansicht für Bereichsleitungen (LH-F-80 bis LH-F-82) */
@@ -29,6 +30,7 @@ export function LeadIndexPage() {
   if (own?.length === 1) return <Navigate to={`/bereich/${own[0]?.id}`} replace />
   return (
     <Page title={t('nav.lead')}>
+      <RejectedScans />
       {!own && <NotLoaded query={query} />}
       {own?.length === 0 && <Alert>{t('lead.noArea')}</Alert>}
       {own && own.length > 0 && (

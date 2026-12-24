@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet, useMatch } from 'react-router'
 import { useMe } from '../api/queries'
-import { useSendScans, useStoredQrReader } from '../features/lead/scans'
+import { usePreparedScanner, useSendScans } from '../features/lead/scans'
 import { useOnline } from '../lib/online'
 import { usePushStateReport } from '../pwa/push'
 import { useServiceWorker } from '../pwa/register'
@@ -19,7 +19,7 @@ export function Layout() {
   usePushStateReport(me.data?.id)
   // Wartende Scans gehen auch dann raus, wenn die Bereichsleitung gerade eine andere Seite offen hat.
   useSendScans()
-  useStoredQrReader()
+  usePreparedScanner()
   const leading = useMatch('/bereich/*')
   const items = [
     { to: '/', label: t('nav.home'), icon: <HomeIcon />, end: true },

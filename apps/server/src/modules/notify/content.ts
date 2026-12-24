@@ -6,6 +6,7 @@ export const NOTIFICATION_KINDS = [
   'assignment_added',
   'assignment_approved',
   'assignment_rejected',
+  'assignment_reopened',
   'assignment_cancelled',
   'test',
 ] as const
@@ -13,8 +14,8 @@ export type NotificationKind = (typeof NOTIFICATION_KINDS)[number]
 
 /**
  * Angaben zur Schicht, wie sie beim Ereignis waren. Damit lässt sich „ausgetragen“ oder „nicht bestätigt“ auch noch
- * verschicken, wenn die Schicht gelöscht wurde. Erinnerung, Einteilung und Freigabe nehmen dagegen beim Zustellen den
- * aktuellen Stand (currentData in service.ts).
+ * verschicken, wenn die Schicht gelöscht wurde. Erinnerung, Einteilung, Freigabe und deren Rücknahme nehmen dagegen
+ * beim Zustellen den aktuellen Stand (currentData in service.ts).
  */
 export interface ShiftSnapshot {
   assignmentId: string
@@ -26,6 +27,8 @@ export interface ShiftSnapshot {
   meetingPoint: string | null
   /** Nur bei assignment_added: wer eingeteilt hat */
   source?: 'self' | 'proposal' | 'emergency' | 'orga'
+  /** Nur bei assignment_approved: zu welcher Entscheidung die Nachricht gehört */
+  decidedAt?: string | null
 }
 
 /**
@@ -213,6 +216,19 @@ function parts(kind: NotificationKind, data: ShiftSnapshot | Record<string, neve
         body:
           `die Bereichsleitung hat deine Eintragung für diese Schicht nicht bestätigt:\n\n${shiftBlock(s)}\n\n` +
           `Im Schichtplan findest du andere freie Schichten:\n${plan}`,
+      }
+    case 'assignment_reopened':
+      return {
+        push: {
+          title: `Doch noch nicht bestätigt: ${s.areaName}`,
+          body: `${formatShortStart(s.startsAt)}. Die Bereichsleitung entscheidet noch.`,
+          url: '/helfer',
+          tag,
+        },
+        subject: `Deine Schicht ist doch noch nicht bestätigt (${s.areaName}, ${formatShortStart(s.startsAt)})`,
+        body:
+          `die Bereichsleitung hat die Bestätigung für diese Schicht zurückgenommen und entscheidet noch:\n\n${shiftBlock(s)}\n\n` +
+          `Du bekommst wieder eine Nachricht, sobald sie entschieden hat. Deine Schichten:\n${myShifts}`,
       }
     case 'assignment_cancelled':
       return {

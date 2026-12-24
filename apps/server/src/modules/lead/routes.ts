@@ -1,12 +1,26 @@
 import { randomUUID } from 'node:crypto'
-import { attendanceSchema, decisionSchema, HELPER_QR_PREFIX, type ScanType, scanSchema } from '@roa/shared'
+import {
+  attendanceSchema,
+  decisionSchema,
+  HELPER_QR_PATTERN,
+  HELPER_QR_PREFIX,
+  type ScanType,
+  scanSchema,
+} from '@roa/shared'
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
 import type { Database } from '../../db/index.js'
 import { rateLimitKeyByUser, requireLeadOf, requireUser } from '../../lib/auth.js'
 import { ApiError, notFound, unauthorized } from '../../lib/errors.js'
 import { requireActiveFestival } from '../../lib/festival.js'
 import { intParam, parse, uuidParam } from '../../lib/validate.js'
-import { type Attendance, planManual, planScan, scanTarget } from './attendance.js'
+import {
+  type Attendance,
+  type AttendanceUpdate,
+  checkInOpensAt,
+  planManual,
+  planScan,
+  scanTarget,
+} from './attendance.js'
 import { saveEntry, undoEntry } from './entries.js'
 import { type LockedAttendance, listAreaShifts, lockAttendance } from './queries.js'
 
@@ -50,21 +64,23 @@ const routes: FastifyPluginAsync = async (app) => {
       area,
       // Uhr des Servers: „läuft gerade“ und „fehlt“ dürfen nicht von der Uhr des Handys abhängen.
       now: new Date().toISOString(),
-      earlyMinutes: early,
       toleranceMinutes: app.config.CHECKIN_TOLERANCE_MINUTES,
-      shifts: await listAreaShifts(app.db, area.id),
+      shifts: await listAreaShifts(app.db, area.id, early),
     }
   })
 
   // Eintragung freigeben oder ablehnen (LH-F-14), auch noch nach der Schicht, damit sich vergessene Freigaben nachtragen
   // lassen. Die Person bekommt bis zum Schichtende eine Nachricht (notify/routes.ts). Eine Freigabe lässt sich vor dem
-  // Check-in zurücknehmen, etwa wenn die falsche Person angetippt wurde. Danach steht die Entscheidung wieder aus.
+  // Check-in zurücknehmen, etwa wenn die falsche Person angetippt wurde. Danach steht die Entscheidung wieder aus. Kam
+  // die Antwort nicht an oder war jemand anders schneller, gilt dieselbe Entscheidung beim zweiten Mal als erledigt.
   app.post('/lead/assignments/:id/decision', async (request, reply) => {
     const user = requireUser(request)
     const { approve } = parse(decisionSchema, request.body)
     const { id } = await requireAssignment(request)
     const now = new Date().toISOString()
     const update = app.db.updateTable('shift_assignment').where('id', '=', id).returning(['id', 'shift_id', 'user_id'])
+    const current = () =>
+      app.db.selectFrom('shift_assignment').select(['status', 'checked_in_at']).where('id', '=', id).executeTakeFirst()
     if (approve === null) {
       const row = await update
         .set({ status: 'pending_approval', decided_at: null, decided_by: null, updated_at: now })
@@ -72,7 +88,13 @@ const routes: FastifyPluginAsync = async (app) => {
         .where('decided_at', 'is not', null)
         .where('checked_in_at', 'is', null)
         .executeTakeFirst()
-      if (!row) throw new ApiError(409, 'newer_entry')
+      if (row) {
+        app.events.emit('assignment.reopened', { assignmentId: row.id, shiftId: row.shift_id, userId: row.user_id })
+      } else {
+        const now = await current()
+        if (now?.status !== 'pending_approval')
+          throw new ApiError(409, now?.status === 'confirmed' && now.checked_in_at ? 'newer_entry' : 'already_decided')
+      }
       return reply.status(204).send()
     }
     const row = await update
@@ -85,7 +107,10 @@ const routes: FastifyPluginAsync = async (app) => {
       })
       .where('status', '=', 'pending_approval')
       .executeTakeFirst()
-    if (!row) throw new ApiError(409, 'already_decided')
+    if (!row) {
+      if (approve && (await current())?.status === 'confirmed') return reply.status(204).send()
+      throw new ApiError(409, 'already_decided')
+    }
     app.events.emit('assignment.decided', {
       assignmentId: row.id,
       shiftId: row.shift_id,
@@ -107,10 +132,10 @@ const routes: FastifyPluginAsync = async (app) => {
       if (undo) return undoEntry(trx, type, target, list)
       if (target.status !== 'confirmed') throw new ApiError(409, 'assignment_not_approved')
       const now = Date.now()
-      const minutes = type === 'check_in' ? early : 0
-      if (now < Date.parse(target.startsAt) - minutes * 60_000) throw new ApiError(409, 'too_early')
-      const plan = planManual(type, confirmed(list), target, now)
-      if (plan.result === 'too_early') throw new ApiError(409, 'too_early')
+      const own = confirmed(list)
+      const opens = type === 'check_in' ? checkInOpensAt(own, target, early) : Date.parse(target.startsAt)
+      if (now < opens) throw new ApiError(409, 'too_early')
+      const plan = planManual(type, own, target, now)
       if ('updates' in plan) {
         await saveEntry(trx, { clientId: randomUUID(), type, at: now, by: user.id }, target, plan.updates, list)
       }
@@ -129,11 +154,12 @@ const routes: FastifyPluginAsync = async (app) => {
       if (input.accountId !== user.id) throw unauthorized()
       const area = await requireArea(request, input.areaId)
       const at = Date.now() - input.ageSeconds * 1000
-      const token = input.qrPayload.startsWith(HELPER_QR_PREFIX) ? input.qrPayload.slice(HELPER_QR_PREFIX.length) : ''
+      // Vor der Abfrage prüfen: Mit manchen Zeichen, die in einem fremden QR-Code stehen können, scheiterte sie.
+      if (!HELPER_QR_PATTERN.test(input.qrPayload)) throw new ApiError(404, 'qr_unknown')
       const person = await app.db
         .selectFrom('app_user')
         .select(['id', 'display_name as displayName'])
-        .where('qr_token', '=', token)
+        .where('qr_token', '=', input.qrPayload.slice(HELPER_QR_PREFIX.length))
         .executeTakeFirst()
       if (!person) throw new ApiError(404, 'qr_unknown')
 
@@ -148,33 +174,37 @@ const routes: FastifyPluginAsync = async (app) => {
           .where('client_id', '=', input.clientId)
           .executeTakeFirst()
         const before = seen && list.find((a) => a.id === seen.assignment_id)
-        if (before) return scanAnswer(person.displayName, before, seen.type as ScanType)
+        if (before) {
+          // Vielleicht wurde der Eintrag inzwischen zurückgenommen.
+          const stands = seen.type === 'check_in' ? before.checkedInAt : before.checkedOutAt
+          return scanAnswer(person.displayName, before, stands ? (seen.type as ScanType) : null)
+        }
 
-        // Nur bestätigte Schichten, damit eine offene Freigabe für die nächste das Ende der laufenden nicht verdeckt.
+        const { displayName } = person
+        const refuse = (code: 'assignment_not_approved' | 'not_checked_in', { id, startsAt, endsAt }: Attendance) =>
+          new ApiError(409, code, { displayName, assignmentId: id, startsAt, endsAt })
+        // Zuerst nur bestätigte Schichten, sonst verdeckt eine offene Freigabe für die nächste das Ende der laufenden.
         const own = confirmed(list)
         const target = scanTarget(own, at, early)
         const plan = target && planScan(own, target, at)
-        // Seit dem ersten Senden hat sich die Person ausgetragen: Auch dann zählt derselbe Scan nicht noch einmal.
-        if (!seen && target && plan && plan.result !== 'not_checked_in') {
-          if (!('updates' in plan)) return scanAnswer(person.displayName, target, null)
-          await saveEntry(
-            trx,
-            { clientId: input.clientId, type: plan.result, at, by: user.id },
-            target,
-            plan.updates,
-            list,
-          )
-          return scanAnswer(person.displayName, target, plan.result, plan.updates)
+        const meant = seen ? undefined : scanTarget(list, at, early)
+        const waiting = meant?.status === 'pending_approval' ? meant : undefined
+        // Umgekehrt darf der Scan niemanden für die nächste einchecken, solange die Freigabe für die laufende fehlt.
+        if (waiting && target && Date.parse(waiting.startsAt) < Date.parse(target.startsAt))
+          throw refuse('assignment_not_approved', waiting)
+        // Fehlt `before`, hat sich die Person seit dem ersten Senden ausgetragen. Der Scan zählt trotzdem nur einmal.
+        if (!seen && target && plan && 'updates' in plan) {
+          const entry = { clientId: input.clientId, type: plan.result, at, by: user.id }
+          await saveEntry(trx, entry, target, plan.updates, list)
+          return scanAnswer(displayName, target, plan.result, plan.updates)
         }
-        const { displayName } = person
-        const refused = [scanTarget(list, at, early), target].find((a) => a?.status === 'pending_approval') ?? target
-        if (seen || !refused) {
+        if (waiting) throw refuse('assignment_not_approved', waiting)
+        if (!meant || !target) {
           const next = await nextShift(trx, person.id, at)
           throw new ApiError(404, 'no_matching_assignment', { displayName, next })
         }
-        const { id, status, startsAt, endsAt } = refused
-        const code = status === 'confirmed' ? 'not_checked_in' : 'assignment_not_approved'
-        throw new ApiError(409, code, { displayName, assignmentId: id, startsAt, endsAt })
+        if (plan?.result === 'not_checked_in') throw refuse('not_checked_in', target)
+        return scanAnswer(displayName, target, null)
       })
     },
   )
@@ -187,7 +217,7 @@ function scanAnswer(
   displayName: string,
   target: LockedAttendance,
   action: ScanType | null,
-  updates: Pick<Attendance, 'id' | 'checkedInAt' | 'checkedOutAt'>[] = [],
+  updates: AttendanceUpdate[] = [],
 ) {
   const { id, title, startsAt, endsAt, checkedInAt, checkedOutAt } = target
   return {

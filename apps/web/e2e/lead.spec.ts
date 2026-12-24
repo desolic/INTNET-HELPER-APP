@@ -1,5 +1,5 @@
 import { type APIRequestContext, expect, type Page, request, test } from '@playwright/test'
-import QRCode from 'qrcode'
+import { fakeCamera, hold } from './camera'
 
 /**
  * Ansicht der Bereichsleitung mit Check-in per QR-Code (LH-F-80 bis LH-F-82). Braucht Testdaten, in denen das Festival
@@ -36,7 +36,9 @@ async function registerHelper(name: string) {
       s.areaName === 'Hauptbar' && Date.parse(s.startsAt) > Date.now(),
   )
   expect(next, 'Testdaten mit --live eingespielt?').toBeTruthy()
-  expect(Date.parse(next.startsAt) - Date.now()).toBeLessThanOrEqual(60 * 60_000)
+  // Die nächste Schicht beginnt nach dem Einspielen innerhalb einer Stunde, danach passen die Testdaten nicht mehr.
+  const minutes = (Date.parse(next.startsAt) - Date.now()) / 60_000
+  expect(minutes, 'Testdaten zu alt? Neu einspielen: pnpm db:seed -- --reset --live').toBeLessThanOrEqual(60)
   await call(api, 'POST', `/api/shifts/${next.id}/signup`)
   const { payload } = await call(api, 'GET', '/api/me/qr')
   return { name, payload: payload as string }
@@ -46,42 +48,6 @@ async function call(api: APIRequestContext, method: 'GET' | 'POST', url: string,
   const res = await api.fetch(url, { method, data: method === 'POST' ? (data ?? {}) : undefined })
   expect(res.ok(), `${method} ${url}: ${res.status()} ${await res.text()}`).toBe(true)
   return res.status() === 204 ? null : res.json()
-}
-
-/** Ersetzt die Kamera: window.showQr(Bild-Adresse) hält einen Code vor die Kamera, null nimmt ihn weg. */
-async function fakeCamera(page: Page) {
-  await page.addInitScript(() => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 1080
-    canvas.height = 1920
-    const context = canvas.getContext('2d') as CanvasRenderingContext2D
-    let code: HTMLImageElement | null = null
-    setInterval(() => {
-      context.fillStyle = '#556'
-      context.fillRect(0, 0, 1080, 1920)
-      if (code) context.drawImage(code, 340, 760, 400, 400)
-    }, 50)
-    Object.assign(window, {
-      showQr: async (src: string | null) => {
-        if (!src) {
-          code = null
-          return
-        }
-        const image = new Image()
-        image.src = src
-        await image.decode()
-        code = image
-      },
-    })
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: { getUserMedia: async () => canvas.captureStream(20) },
-    })
-  })
-}
-
-async function hold(page: Page, payload: string | null) {
-  const src = payload && (await QRCode.toDataURL(payload, { width: 400, margin: 2 }))
-  await page.evaluate((s) => (window as unknown as { showQr: (s: string | null) => Promise<void> }).showQr(s), src)
 }
 
 async function login(page: Page, email: string) {
@@ -129,7 +95,8 @@ test('Bereichsleitung checkt per QR-Code ein, auch ohne Verbindung', async ({ pa
   await page.waitForTimeout(2200)
   await hold(page, anna.payload)
   await expect(result).toContainText('Schon da seit')
-  await expect(result.getByRole('button', { name: 'Geht jetzt' })).toBeVisible()
+  // Die Schicht hat noch nicht begonnen: Ein Schichtende gibt es noch nicht.
+  await expect(result.getByRole('button')).toHaveText('Zurücknehmen')
 
   // Verloren gegangene Verbindung: Name und Scan sind trotzdem da.
   await page.route('**/api/lead/**', (route) => route.abort())
@@ -160,9 +127,14 @@ test('Bereichsleitung checkt per QR-Code ein, auch ohne Verbindung', async ({ pa
   await expect(page.getByText(/auf Verbindung/)).toHaveCount(0)
 
   // Von Hand zurücknehmen
-  await page.getByRole('button', { name: `Zurücknehmen: ${ben.name}` }).click()
+  const press = async (label: string) => {
+    // Ein neuer Knopf nimmt kurz kein Tippen an (SteadyButton.tsx).
+    await page.waitForTimeout(700)
+    await page.getByRole('button', { name: `${label}: ${ben.name}` }).click()
+  }
+  await press('Zurücknehmen')
   await expect(page.getByRole('listitem').filter({ hasText: ben.name })).toContainText('Eingeteilt')
-  await page.getByRole('button', { name: `Einchecken: ${ben.name}` }).click()
+  await press('Einchecken')
   await expect(page.getByRole('listitem').filter({ hasText: ben.name })).toContainText('Da seit')
 
   const { scrollWidth, clientWidth } = await page.evaluate(() => {

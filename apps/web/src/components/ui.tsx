@@ -24,13 +24,19 @@ export function Card({ children, className = '', ...rest }: ComponentProps<'div'
 
 type ButtonProps = ComponentProps<'button'> & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost'; busy?: boolean }
 
-export function Button({ variant = 'primary', busy, children, disabled, className = '', ...rest }: ButtonProps) {
+/**
+ * `busy` sperrt den Knopf, solange etwas läuft. Mit `aria-disabled` statt `disabled`, sonst verlöre er den Fokus, und die
+ * Bedienung per Tastatur begänne wieder am Seitenanfang.
+ */
+export function Button({ variant = 'primary', busy, children, className = '', onClick, ...rest }: ButtonProps) {
   return (
     <button
       type="button"
       className={`btn btn-${variant} ${className}`}
-      disabled={disabled || busy}
       aria-busy={busy || undefined}
+      aria-disabled={busy || undefined}
+      // Verhindert auch das Absenden eines Formulars, selbst mit der Eingabetaste in einem Feld.
+      onClick={busy ? (event) => event.preventDefault() : onClick}
       {...rest}
     >
       {children}

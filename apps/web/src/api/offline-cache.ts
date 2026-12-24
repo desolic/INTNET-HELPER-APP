@@ -52,6 +52,14 @@ const isLeadArea = ([area, detail]: QueryKey) => area === qk.me[0] && detail ===
 const isExpiredLeadArea = (key: QueryKey, loadedAt: number) =>
   isLeadArea(key) && Date.now() - loadedAt > LEAD_AREA_MAX_AGE_MS
 
+/**
+ * Entfernt nach dem Wiederherstellen Ansichten, die zu alt sind. Ohne Verbindung zeigte die App sie sonst weiter, denn
+ * writeOfflineCache() löscht sie nur aus dem gespeicherten Stand.
+ */
+export function dropExpiredLeadAreas(qc: QueryClient): void {
+  qc.removeQueries({ predicate: ({ queryKey, state }) => isExpiredLeadArea(queryKey, state.dataUpdatedAt) })
+}
+
 /** Angaben zur Erfahrung braucht die Bereichsleitung nur zum Freigeben, und das geht nur mit Verbindung. */
 function withoutExperience(query: DehydratedQuery): DehydratedQuery {
   if (!isLeadArea(query.queryKey)) return query

@@ -1,11 +1,12 @@
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { useDecide, useLeadArea } from '../../api/queries'
-import type { Area, LeadArea, LeadAssignment, LeadShift } from '../../api/types'
-import { Badge, Button, Card, ErrorMessage, NotLoaded, Page } from '../../components/ui'
-import { formatLongDay, formatTime, formatTimeRange } from '../../lib/format'
+import { useLeadArea } from '../../api/queries'
+import type { Area, LeadArea, LeadShift } from '../../api/types'
+import { Badge, NotLoaded, Page } from '../../components/ui'
+import { formatTime } from '../../lib/format'
 import { useNow } from '../../lib/now'
+import { Approvals, openRequests } from './Approvals'
 import { RejectedScans } from './RejectedScans'
 import { ShiftCard } from './ShiftCard'
 import { useOwnScans } from './scans'
@@ -43,18 +44,14 @@ export function AreaOverview({ area, showAll }: { area: Area; showAll: boolean }
 function Shifts({ area, now }: { area: LeadArea; now: number }) {
   const { t } = useTranslation()
   const groups = groupShifts(area.shifts, now)
-  const pending = [...groups.now, ...groups.next, ...groups.later].flatMap((shift) =>
-    shift.assignments.filter((a) => a.status === 'pending_approval').map((person) => ({ shift, person })),
-  )
   const cards = (shifts: LeadShift[]) => shifts.map((s) => <ShiftCard key={s.id} area={area} shift={s} now={now} />)
   // Beide Zeilen stehen immer da: Würden sie erst bei Bedarf eingefügt, rutschte alles darunter beim Tippen weg.
+  // Vergessene Freigaben lassen sich auch nach der Schicht nachholen.
   return (
     <>
       <LoadedAt area={area} now={now} />
-      <Fold title={t('lead.approvals')} count={pending.length} highlight>
-        {pending.map(({ shift, person }) => (
-          <Approval key={person.id} areaId={area.area.id} shift={shift} person={person} />
-        ))}
+      <Fold title={t('lead.approvals')} count={openRequests(area.shifts).length} highlight>
+        <Approvals areaId={area.area.id} shifts={area.shifts} />
       </Fold>
       <h2>{t('lead.now')}</h2>
       {groups.now.length > 0 ? cards(groups.now) : <p className="muted">{t('lead.noShiftNow')}</p>}
@@ -74,10 +71,24 @@ function Shifts({ area, now }: { area: LeadArea; now: number }) {
   )
 }
 
+/** So lange darf ein Scan unterwegs sein, bevor die Seite das erwähnt. Bei gutem Empfang spränge sie sonst jedes Mal. */
+const SENDING_MS = 1_500
+
 /** Uhrzeit des angezeigten Stands, hervorgehoben, wenn er nicht mehr aktuell ist. */
 export function LoadedAt({ area, now }: { area: LeadArea; now: number }) {
   const { t } = useTranslation()
-  const waiting = useOwnScans(area.area.id).waiting.length
+  const count = useOwnScans(area.area.id).waiting.length
+  const [slow, setSlow] = useState(false)
+  const sending = count > 0
+  useEffect(() => {
+    if (!sending) return
+    const timer = setTimeout(() => setSlow(true), SENDING_MS)
+    return () => {
+      clearTimeout(timer)
+      setSlow(false)
+    }
+  }, [sending])
+  const waiting = slow ? count : 0
   const stale = now - Date.parse(area.now) > STALE_MS
   return (
     <p className={`loaded-at ${stale || waiting > 0 ? 'stale' : ''}`}>
@@ -107,46 +118,5 @@ function Fold({
       </summary>
       {open && children}
     </details>
-  )
-}
-
-function Approval({ areaId, shift, person }: { areaId: number; shift: LeadShift; person: LeadAssignment }) {
-  const { t } = useTranslation()
-  const decide = useDecide(areaId)
-  const onReject = () => {
-    if (window.confirm(t('lead.rejectConfirm', { name: person.displayName })))
-      decide.mutate({ id: person.id, approve: false })
-  }
-  return (
-    <Card>
-      <strong>{person.displayName}</strong>
-      <p>
-        {formatLongDay(shift.startsAt)}, {formatTimeRange(shift.startsAt, shift.endsAt)} {t('common.oClock')}
-        {shift.title && ` · ${shift.title}`}
-      </p>
-      {person.experience && (
-        <p className="small" style={{ whiteSpace: 'pre-line' }}>
-          {t('fields.experience')}: {person.experience}
-        </p>
-      )}
-      <div className="row">
-        <Button
-          busy={decide.isPending}
-          aria-label={`${t('lead.approve')}: ${person.displayName}`}
-          onClick={() => decide.mutate({ id: person.id, approve: true })}
-        >
-          {t('lead.approve')}
-        </Button>
-        <Button
-          variant="secondary"
-          busy={decide.isPending}
-          aria-label={`${t('lead.reject')}: ${person.displayName}`}
-          onClick={onReject}
-        >
-          {t('lead.reject')}
-        </Button>
-      </div>
-      <ErrorMessage error={decide.error} />
-    </Card>
   )
 }

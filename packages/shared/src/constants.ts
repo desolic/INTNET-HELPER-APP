@@ -12,6 +12,12 @@ export type ShiftKind = (typeof SHIFT_KINDS)[number]
 export const MAX_SHIFT_MINUTES = 120
 
 /**
+ * Schichtwechsel: In den letzten Minuten einer Schicht gehen die einen, und die nächsten kommen. Ab dann bedeutet ein Scan
+ * das Schichtende (LH-F-30, LH-F-40).
+ */
+export const CHANGEOVER_MINUTES = 15
+
+/**
  * Wie Schicht-Infos per E-Mail kommen (LH-F-52): `fallback` nur, wenn Push bei der Person nicht ankommt,
  * `always` immer zusätzlich zu Push.
  */

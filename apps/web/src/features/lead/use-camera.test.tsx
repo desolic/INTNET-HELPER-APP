@@ -112,6 +112,38 @@ describe('useCamera', () => {
     expect(result.current).toMatchObject({ stream: null, state: 'paused' })
   })
 
+  it('lässt den Bildschirm nur an, solange die Kamera läuft', async () => {
+    const locks: { release: ReturnType<typeof vi.fn> }[] = []
+    let grant = () => {}
+    const request = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          grant = () => {
+            const lock = { release: vi.fn(async () => undefined) }
+            locks.push(lock)
+            resolve(lock)
+          }
+        }),
+    )
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } })
+    const { unmount } = renderHook(useCamera)
+    expect(request).not.toHaveBeenCalled()
+    await answer(0, (r) => r.allow())
+    expect(request).toHaveBeenCalledWith('screen')
+    await act(async () => grant())
+    expect(locks[0]?.release).not.toHaveBeenCalled()
+    await show('hidden')
+    expect(locks[0]?.release).toHaveBeenCalledTimes(1)
+
+    // Die Sperre kommt erst nach dem Verlassen der Seite.
+    await show('visible')
+    await answer(1, (r) => r.allow())
+    unmount()
+    await act(async () => grant())
+    expect(locks[1]?.release).toHaveBeenCalledTimes(1)
+    Reflect.deleteProperty(navigator, 'wakeLock')
+  })
+
   it.each([
     ['NotAllowedError', 'denied'],
     ['NotFoundError', 'missing'],

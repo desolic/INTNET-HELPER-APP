@@ -1,6 +1,13 @@
 import type { ScanType } from '@roa/shared'
 import { describe, expect, it } from 'vitest'
-import { type Attendance, isContinuing, planManual, planScan, scanTarget } from '../src/modules/lead/attendance.js'
+import {
+  type Attendance,
+  checkInOpensAt,
+  continuingFrom,
+  planManual,
+  planScan,
+  scanTarget,
+} from '../src/modules/lead/attendance.js'
 
 /** Zeitpunkt am Festivalfreitag. Stunden ab 24 liegen am nächsten Tag. */
 const at = (time: string) => {
@@ -8,6 +15,7 @@ const at = (time: string) => {
   return Date.UTC(2027, 7, 13, h, m)
 }
 const iso = (time: string) => new Date(at(time)).toISOString()
+const isoOf = (ms: number) => new Date(ms).toISOString()
 
 /** Schicht mit den Stunden als Kennung, z. B. shift('16-18', '15:55') */
 function shift(hours: string, checkedIn?: string, checkedOut?: string): Attendance {
@@ -30,8 +38,12 @@ function clock(value: string | null): string {
 
 /** Wendet einen Plan an und beschreibt ihn kurz: „check_in 16-18 | 16-18 15:55 –“ (Schicht, Check-in, Schichtende) */
 function scanAll(shifts: Attendance[], times: string[]): string[] {
+  return run(shifts, times).answers
+}
+
+function run(shifts: Attendance[], times: string[]) {
   let list = shifts
-  return times.map((time) => {
+  const answers = times.map((time) => {
     const target = scanTarget(list, at(time), 60)
     if (!target) return 'keine Schicht'
     const plan = planScan(list, target, at(time))
@@ -40,7 +52,16 @@ function scanAll(shifts: Attendance[], times: string[]): string[] {
     const changes = plan.updates.map((u) => `${u.id} ${clock(u.checkedInAt)} ${clock(u.checkedOutAt)}`)
     return `${plan.result} ${target.id} | ${changes.join(', ')}`
   })
+  const state = list.toSorted((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
+  return { answers, state: state.map((a) => `${a.id} ${clock(a.checkedInAt)} ${clock(a.checkedOutAt)}`) }
 }
+
+/** Alle Reihenfolgen */
+function permutations<T>(items: T[]): T[][] {
+  if (items.length < 2) return [items]
+  return items.flatMap((item, i) => permutations(items.toSpliced(i, 1)).map((rest) => [item, ...rest]))
+}
+
 const scan = (shifts: Attendance[], time: string) => scanAll(shifts, [time])[0]
 
 describe('eine Schicht', () => {
@@ -96,8 +117,12 @@ describe('Schichten direkt hintereinander', () => {
       'already 18-20',
     ])
     expect(scanAll(list, ['15:55', '18:10'])[1]).toBe('check_in 18-20 | 16-18 15:55 18:10, 18-20 18:10 –')
-    // Viel später zählt für die vorige das geplante Ende.
-    expect(scanAll(list, ['15:55', '18:30'])[1]).toBe('check_in 18-20 | 16-18 15:55 18:00, 18-20 18:30 –')
+    // Viel später ist die Person geblieben, ohne dass jemand gescannt hat: Beide Schichten zählen ohne Lücke.
+    expect(scanAll(list, ['15:55', '18:16'])[1]).toBe('check_in 18-20 | 16-18 15:55 18:00, 18-20 18:00 –')
+    expect(scanAll(list, ['15:55', '19:30'])[1]).toBe('check_in 18-20 | 16-18 15:55 18:00, 18-20 18:00 –')
+    // Wer für die vorige nicht da war, kommt wirklich erst jetzt.
+    expect(scan(list, '18:30')).toBe('check_in 18-20 | 18-20 18:30 –')
+    expect(scan([shift('16-18', '15:55', '18:00'), shift('18-20')], '18:30')).toBe('check_in 18-20 | 18-20 18:30 –')
   })
 
   it('funktioniert über Mitternacht', () => {
@@ -122,20 +147,91 @@ describe('Schichten direkt hintereinander', () => {
     )
   })
 
-  it('kommt mit einem Check-in zurecht, der erst nach dem der nächsten Schicht ankommt', () => {
-    expect(scan([shift('16-18'), shift('18-20', '17:55')], '15:58')).toBe('check_in 16-18 | 16-18 15:58 17:55')
-    expect(scan([shift('16-18'), shift('18-20', '18:20')], '15:58')).toBe('check_in 16-18 | 16-18 15:58 18:00')
+  it('schreibt am Ende nur die Schichten seit dem letzten Check-in gut', () => {
+    expect(scan([shift('16-18'), shift('18-20', '18:00'), shift('20-22')], '22:00')).toBe(
+      'check_out 20-22 | 18-20 18:00 20:00, 20-22 20:00 22:00',
+    )
+    // Nach dem Schichtende ist die Person gegangen, ein Scan am Ende der nächsten belegt nichts.
+    expect(scan([shift('16-18', '15:55', '18:00'), shift('18-20')], '20:00')).toBe('not_checked_in 18-20')
   })
 
-  it('meldet, dass jemand laut letztem Eintrag noch da ist, aber nicht bestätigt', () => {
+  it('braucht die Schichten nicht in zeitlicher Reihenfolge', () => {
+    for (const list of permutations([shift('16-18'), shift('18-20'), shift('20-22')])) {
+      expect(scanAll(list, ['15:55', '22:03'])[1]).toBe(
+        'check_out 20-22 | 18-20 18:00 20:00, 16-18 15:55 18:00, 20-22 20:00 22:03',
+      )
+    }
+    for (const list of permutations([shift('16-18'), shift('18-20', '17:55'), shift('20-22')])) {
+      expect(scan(list, '15:58')).toBe('check_in 16-18 | 16-18 15:58 17:55')
+    }
+  })
+
+  describe('Scans von mehreren Handys, die in anderer Reihenfolge ankommen', () => {
+    it('beendet eine Schicht spätestens mit dem Check-in für eine danach', () => {
+      expect(scan([shift('16-18'), shift('18-20', '17:55')], '15:58')).toBe('check_in 16-18 | 16-18 15:58 17:55')
+      // Der andere Eintrag kam viel später als beim Wechsel üblich. Dann ist die Person durchgehend geblieben.
+      expect(scan([shift('16-18'), shift('18-20', '18:20')], '15:58')).toBe(
+        'check_in 16-18 | 18-20 18:00 –, 16-18 15:58 18:00',
+      )
+      // Auch wenn die Schicht dazwischen ausgelassen wurde.
+      expect(scan([shift('16-18'), shift('18-20'), shift('20-22', '20:00')], '15:58')).toBe(
+        'check_in 16-18 | 16-18 15:58 18:00',
+      )
+      expect(scan([shift('16-18', '16:00'), shift('18-20', '17:48')], '18:10')).toBe('already 18-20')
+      expect(scan([shift('14-16'), shift('17-19', '17:00')], '14:00')).toBe('check_in 14-16 | 14-16 14:00 –')
+    })
+
+    it('lässt zwischen Schichten keine Lücke, wenn der erste Scan zuletzt ankommt', () => {
+      const shifts = [shift('16-18'), shift('18-20')]
+      for (const times of permutations(['15:55', '19:30']))
+        expect(run(shifts, times).state).toEqual(['16-18 15:55 18:00', '18-20 18:00 –'])
+      // Bis 15 Minuten nach dem Ende ist es der übliche Wechsel, die Zeit des Scans gilt.
+      expect(scan([shift('16-18'), shift('18-20', '18:15')], '16:00')).toBe('check_in 16-18 | 16-18 16:00 18:15')
+      // Mit kurzer Pause zählt die zweite ab ihrem Beginn, ein eingetragenes Ende bleibt.
+      expect(scan([shift('16-18'), shift('18:10-20', '18:40', '19:00')], '16:00')).toBe(
+        'check_in 16-18 | 18:10-20 18:10 19:00, 16-18 16:00 18:10',
+      )
+      // Wer vorher ausgetragen war, kam wirklich später wieder.
+      expect(scan([shift('16-18', '16:30', '17:00'), shift('18-20', '19:30')], '16:00')).toBe(
+        'check_in 16-18 | 16-18 16:00 17:00',
+      )
+      // Eine Schicht, die niemand bestätigt hat, bleibt auch hier offen.
+      expect(scan([shift('16-18'), shift('18-20'), shift('20-22', '21:00')], '16:00')).toBe(
+        'check_in 16-18 | 16-18 16:00 18:00',
+      )
+    })
+
+    it('nimmt den früheren von zwei Check-ins', () => {
+      expect(scan([shift('16-18', '17:30')], '15:55')).toBe('check_in 16-18 | 16-18 15:55 –')
+      // Ein schon eingetragenes Schichtende bleibt.
+      expect(scan([shift('16-18', '17:30', '18:01')], '15:55')).toBe('check_in 16-18 | 16-18 15:55 18:01')
+      expect(scan([shift('16-18', '17:00', '17:20'), shift('18-20', '17:55')], '15:55')).toBe(
+        'check_in 16-18 | 16-18 15:55 17:20',
+      )
+      // Die Schicht davor endet dann auch früher.
+      expect(scan([shift('16-18', '15:55', '18:05'), shift('18-20', '18:05')], '17:50')).toBe(
+        'check_in 18-20 | 16-18 15:55 17:50, 18-20 17:50 –',
+      )
+    })
+
+    it('ergibt immer denselben Stand', () => {
+      const times = ['15:55', '16:20', '17:50', '18:30', '19:55']
+      const shifts = [shift('16-18'), shift('18-20'), shift('20-22')]
+      const states = permutations(times).map((order) => run(shifts, order).state.join(', '))
+      expect(new Set(states)).toEqual(new Set(['16-18 15:55 17:50, 18-20 17:50 19:55, 20-22 19:55 –']))
+    })
+  })
+
+  it('nennt die Schicht, aus der jemand laut letztem Eintrag noch da ist', () => {
     const second = shift('18-20')
     const third = shift('20-22')
-    expect(isContinuing([shift('16-18', '15:55'), second, third], second)).toBe(true)
-    expect(isContinuing([shift('16-18', '15:55'), second, third], third)).toBe(true)
-    expect(isContinuing([shift('16-18', '15:55', '18:00'), second], second)).toBe(false)
-    expect(isContinuing([shift('16-18'), second], second)).toBe(false)
-    expect(isContinuing([shift('14-16', '13:55'), second], second)).toBe(false)
-    expect(isContinuing([shift('16-18', '15:55'), shift('18-20', '18:00')], shift('18-20', '18:00'))).toBe(false)
+    const from = (list: Attendance[], target: Attendance) => continuingFrom(list, target)?.id
+    expect(from([shift('16-18', '15:55'), second, third], second)).toBe('16-18')
+    expect(from([shift('16-18', '15:55'), second, third], third)).toBe('16-18')
+    expect(from([shift('16-18', '15:55', '18:00'), second], second)).toBeUndefined()
+    expect(from([shift('16-18'), second], second)).toBeUndefined()
+    expect(from([shift('14-16', '13:55'), second], second)).toBeUndefined()
+    expect(from([shift('16-18', '15:55'), shift('18-20', '18:00')], shift('18-20', '18:00'))).toBeUndefined()
   })
 })
 
@@ -188,5 +284,46 @@ describe('von Hand', () => {
   it('trägt kein Ende vor dem Check-in ein', () => {
     const late = shift('16-18', '18:05')
     expect(manual('check_out', [late], late, '20:00')).toEqual(['16-18 18:05 18:05'])
+  })
+
+  it('beendet beim Wechsel die Schicht davor', () => {
+    const next = shift('18-20')
+    expect(manual('check_in', [shift('16-18', '15:55'), next], next, '17:50')).toEqual([
+      '16-18 15:55 17:50',
+      '18-20 17:50 –',
+    ])
+    expect(manual('check_out', [shift('16-18', '15:55'), next], next, '20:05')).toEqual([
+      '16-18 15:55 18:00',
+      '18-20 18:00 20:05',
+    ])
+    // Schon für die nächste eingecheckt: Dieselbe Zeit zählt nicht doppelt.
+    const first = shift('16-18', '15:55')
+    expect(manual('check_out', [first, shift('18-20', '17:48')], first, '18:10')).toEqual(['16-18 15:55 17:48'])
+    // Die Person ist länger geblieben, dann beginnt die nächste erst danach.
+    expect(manual('check_out', [shift('16-18', '15:55', '18:05'), next], next, '20:00')).toEqual(['18-20 18:05 20:00'])
+  })
+
+  it('bestätigt mit „War da“ keine ausgelassene Schicht dazwischen', () => {
+    const last = shift('20-22')
+    expect(manual('check_out', [shift('16-18', '15:55'), shift('18-20'), last], last, '23:00')).toEqual([
+      '16-18 15:55 18:00',
+      '20-22 20:00 22:00',
+    ])
+  })
+
+  it('beendet die laufende Schicht nicht sofort wieder, wenn danach der QR-Code kommt', () => {
+    expect(scan([shift('16-18'), shift('18-20', '17:10')], '17:20')).toBe('check_in 16-18 | 16-18 17:20 –')
+  })
+
+  it('geht für die nächste Schicht erst ab dem Wechsel, sonst ab dem Vorlauf', () => {
+    const opens = (list: Attendance[], target: Attendance) => clock(isoOf(checkInOpensAt(list, target, 60)))
+    const next = shift('18-20')
+    expect(opens([next], next)).toBe('17:00')
+    expect(opens([shift('16-18', '15:55'), next], next)).toBe('17:45')
+    expect(opens([shift('16-18'), next], next)).toBe('17:45')
+    // Aus der Schicht davor schon ausgetragen
+    expect(opens([shift('16-18', '15:55', '16:30'), next], next)).toBe('17:00')
+    // Mit Pause dazwischen, so lange ein Scan noch die Schicht davor meint
+    expect(opens([shift('15-17'), next], next)).toBe('17:15')
   })
 })

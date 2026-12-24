@@ -1,6 +1,6 @@
 import { hydrate, QueryClient } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { CACHE_BUSTER, writeOfflineCache } from './offline-cache'
+import { CACHE_BUSTER, dropExpiredLeadAreas, writeOfflineCache } from './offline-cache'
 import { OFFLINE_CACHE_KEY, qk } from './queries'
 
 const store = vi.hoisted(() => new Map<string, unknown>())
@@ -205,6 +205,18 @@ describe('writeOfflineCache', () => {
       )
       expect(store.get(OFFLINE_CACHE_KEY)).not.toContain('+49 000 1')
       vi.useRealTimers()
+    })
+
+    it('verschwindet nach dem Start der App, wenn sie zu alt ist, alles andere bleibt', () => {
+      const qc = tab([
+        [qk.me, LEAD, hours(49)],
+        [qk.leadArea(7), area('Bar'), hours(49)],
+        [qk.leadArea(8), area('Küche'), hours(47)],
+      ])
+      dropExpiredLeadAreas(qc)
+      expect(qc.getQueryData(qk.leadArea(7))).toBeUndefined()
+      expect(qc.getQueryData(qk.leadArea(8))).toEqual(area('Küche'))
+      expect(qc.getQueryData(qk.me)).toEqual(LEAD)
     })
 
     it('verschwindet, wenn die Person den Bereich nicht mehr leitet', async () => {

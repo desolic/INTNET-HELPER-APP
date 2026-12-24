@@ -107,6 +107,7 @@ export async function createShift(
     starts_at: string
     ends_at: string
     capacity: number
+    required_count: number
     requires_approval: boolean
     min_age: number | null
   }> = {},
@@ -118,6 +119,7 @@ export async function createShift(
       starts_at: values.starts_at ?? hoursFromNow(24),
       ends_at: values.ends_at ?? hoursFromNow(26),
       capacity: values.capacity ?? 3,
+      required_count: values.required_count ?? null,
       requires_approval: values.requires_approval ?? false,
       min_age: values.min_age ?? null,
     })

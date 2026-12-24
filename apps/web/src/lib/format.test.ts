@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayKey, formatDate, formatTime, zonedToIso } from './format'
+import { dayKey, formatDate, formatTime, telHref, zonedToIso } from './format'
 
 describe('Zeitformatierung in der Festival-Zeitzone', () => {
   it('zeigt Berliner Zeit', () => {
@@ -12,5 +12,19 @@ describe('Zeitformatierung in der Festival-Zeitzone', () => {
   it('rechnet Ortszeit in UTC um, im Sommer und im Winter', () => {
     expect(zonedToIso('2027-08-14', '18:00')).toBe('2027-08-14T16:00:00.000Z')
     expect(zonedToIso('2027-01-14', '18:00')).toBe('2027-01-14T17:00:00.000Z')
+  })
+})
+
+describe('telHref', () => {
+  it.each([
+    ['0000 123-45', 'tel:000012345'],
+    ['+49 (0) 000 / 123', 'tel:+49000123'],
+    ['0049 (0)000 123', 'tel:0049000123'],
+    [' +49(0)000123', 'tel:+49000123'],
+    // Ohne Landesvorwahl gehört die Null dazu.
+    ['(0) 000 123', 'tel:0000123'],
+    ['(0000) 123', 'tel:0000123'],
+  ])('wählt „%s“ richtig', (phone, href) => {
+    expect(telHref(phone)).toBe(href)
   })
 })

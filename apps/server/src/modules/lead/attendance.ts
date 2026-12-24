@@ -1,4 +1,4 @@
-import type { ScanType } from '@roa/shared'
+import { CHANGEOVER_MINUTES, type ScanType } from '@roa/shared'
 
 /**
  * Was ein Scan bedeutet (LH-F-30, LH-F-40). Reine Funktionen ohne Datenbank.
@@ -20,14 +20,15 @@ export interface Attendance {
   checkedOutAt: string | null
 }
 
+export type AttendanceUpdate = Pick<Attendance, 'id' | 'checkedInAt' | 'checkedOutAt'>
+
 export type AttendancePlan =
   /** `updates` enthält neue Zeiten für die gemeinte Schicht und, bei Folgeschichten, für die davor. */
-  | { result: ScanType; updates: Pick<Attendance, 'id' | 'checkedInAt' | 'checkedOutAt'>[] }
-  | { result: 'already' | 'not_checked_in' | 'too_early' }
+  { result: ScanType; updates: AttendanceUpdate[] } | { result: 'already' | 'not_checked_in' }
 
 const MINUTE = 60_000
 /** Rund um das Schichtende (siehe oben). Bis zu diesem Abstand gelten zwei Schichten auch als direkt hintereinander. */
-const CHANGEOVER_MS = 15 * MINUTE
+const CHANGEOVER_MS = CHANGEOVER_MINUTES * MINUTE
 /** So lange nach dem Ende einer Schicht gehört ein Scan noch zu ihr. */
 const LATE_CHECK_OUT_MS = 4 * 60 * MINUTE
 /** Ein Scan so kurz nach dem Check-in ist ein doppelter Scan und kein Schichtende. */
@@ -41,13 +42,24 @@ const byStart = <T extends Attendance>(list: T[]) => list.toSorted((a, b) => sta
 
 /** Schicht, die ein Scan zum Zeitpunkt `at` meint. `list` sind die Schichten der Person im Bereich. */
 export function scanTarget<T extends Attendance>(list: T[], at: number, earlyMinutes: number): T | undefined {
-  return byStart(list).findLast((a, i, sorted) => {
-    const before = sorted[i - 1]
-    let opensAt = start(a) - earlyMinutes * MINUTE
-    if (before)
-      opensAt = follows(a, before) ? end(before) - CHANGEOVER_MS : Math.max(opensAt, end(before) + CHANGEOVER_MS)
-    return opensAt <= at && at <= end(a) + LATE_CHECK_OUT_MS
-  })
+  return byStart(list).findLast((a) => opensAt(list, a, earlyMinutes) <= at && at <= end(a) + LATE_CHECK_OUT_MS)
+}
+
+/** Ab wann ein Scan zu einer Schicht gehört: vorher gehört er noch zu der davor. */
+function opensAt(list: Attendance[], target: Attendance, earlyMinutes: number): number {
+  const before = byStart(list).findLast((a) => start(a) < start(target))
+  const early = start(target) - earlyMinutes * MINUTE
+  if (!before) return early
+  return follows(target, before) ? end(before) - CHANGEOVER_MS : Math.max(early, end(before) + CHANGEOVER_MS)
+}
+
+/**
+ * Ab wann der Check-in von Hand geht: so früh wie mit einem Scan. Ist die Person aus der Schicht davor schon ausgetragen,
+ * gilt nur der normale Vorlauf.
+ */
+export function checkInOpensAt(list: Attendance[], target: Attendance, earlyMinutes: number): number {
+  const open = list.filter((a) => !a.checkedOutAt || a.id === target.id)
+  return opensAt(open, target, earlyMinutes)
 }
 
 /** Plant die Änderung für einen Scan. `target` ist die gemeinte Schicht aus `list` (scanTarget). */
@@ -67,16 +79,19 @@ export function planScan(list: Attendance[], target: Attendance, at: number): At
  */
 export function planManual(type: ScanType, list: Attendance[], target: Attendance, now: number): AttendancePlan {
   if (type === 'check_in') {
-    if (target.checkedInAt) return { result: 'already' }
-    // Der Check-in beendet die Schicht davor. Das geht wie beim Scan erst in deren letzten 15 Minuten.
-    if (openBefore(list, target).some((a) => a.checkedInAt && now < end(a) - CHANGEOVER_MS))
-      return { result: 'too_early' }
-    return checkIn(list, target, now < end(target) ? now : start(target))
+    return target.checkedInAt ? { result: 'already' } : checkIn(list, target, now < end(target) ? now : start(target))
   }
   if (target.checkedOutAt) return { result: 'already' }
-  const plan = checkOut(list, target, now)
-  if (plan.result !== 'not_checked_in') return plan
-  return checkOut(list, { ...target, checkedInAt: target.startsAt }, now)
+  if (target.checkedInAt) return checkOut(list, target, now)
+  // Anders als der Scan am Ende belegt der Eintrag nur diese Schicht. Eine davor ohne Check-in bleibt offen.
+  const before = openBefore(list, target).filter((a) => a.checkedInAt)
+  const [previous] = chainBefore(list, target)
+  const from = Math.max(start(target), Date.parse(previous?.checkedOutAt ?? target.startsAt))
+  const present = { ...target, checkedInAt: iso(from) }
+  return {
+    result: 'check_out',
+    updates: [...before.map((a) => close(list, a, start(target))), close(list, present, now)],
+  }
 }
 
 /**
@@ -95,14 +110,20 @@ function checkIn(list: Attendance[], target: Attendance, at: number): Attendance
   const stayed = previous?.checkedInAt && at > end(previous) + CHANGEOVER_MS
   const from = stayed ? Math.min(at, start(target)) : at
   // Eine Schicht davor ohne eigenen Check-in hat die Person vielleicht ausgelassen, sie bleibt offen.
-  const updates = before.filter((a) => a.checkedInAt).map((a) => close(list, a, from))
+  const updates: AttendanceUpdate[] = before.filter((a) => a.checkedInAt).map((a) => close(list, a, from))
   // Kommt der Scan verspätet an, kann die Schicht davor schon mit einer späteren Zeit beendet sein.
   const closed = chainBefore(list, target)[before.length]
   if (closed?.checkedOutAt && Date.parse(closed.checkedOutAt) > from) updates.push(close(list, closed, from))
   // Aus demselben Grund kann die Person für eine Schicht danach schon eingecheckt sein.
   const present = { ...target, checkedInAt: iso(from) }
-  const next = nextCheckIn(list, target)
-  if (!present.checkedOutAt && next !== undefined) present.checkedOutAt = close(list, present, next).checkedOutAt
+  const next = nextCheckIn(list, target, from)
+  if (!present.checkedOutAt && next !== undefined) {
+    const after = byStart(list).find((a) => start(a) > start(target))
+    // Auch dann gilt für die Schicht direkt danach: Mehr Zeit als beim Wechsel üblich heißt, die Person ist geblieben.
+    const late = after?.checkedInAt && next > end(target) + CHANGEOVER_MS ? after : undefined
+    if (late) updates.push({ id: late.id, checkedInAt: iso(start(late)), checkedOutAt: late.checkedOutAt })
+    present.checkedOutAt = close(list, present, late ? start(late) : next).checkedOutAt
+  }
   const { id, checkedInAt, checkedOutAt } = present
   return { result: 'check_in', updates: [...updates, { id, checkedInAt, checkedOutAt }] }
 }
@@ -136,13 +157,14 @@ function openBefore<T extends Attendance>(list: T[], target: T): T[] {
   return closed === -1 ? chain : chain.slice(0, closed)
 }
 
-/** Erster Check-in in den Schichten direkt nach `target` */
-function nextCheckIn(list: Attendance[], target: Attendance): number | undefined {
+/** Erster Check-in in den Schichten direkt nach `target`, wenn er nach `since` liegt */
+function nextCheckIn(list: Attendance[], target: Attendance, since: number): number | undefined {
   let last = target
   for (const a of byStart(list)) {
     if (start(a) <= start(last)) continue
     if (!follows(a, last)) return undefined
-    if (a.checkedInAt) return Date.parse(a.checkedInAt)
+    const at = a.checkedInAt ? Date.parse(a.checkedInAt) : undefined
+    if (at !== undefined) return at > since ? at : undefined
     last = a
   }
   return undefined
@@ -154,7 +176,8 @@ function nextCheckIn(list: Attendance[], target: Attendance): number | undefined
  */
 function close(list: Attendance[], a: Attendance, at: number) {
   const checkedInAt = a.checkedInAt ?? a.startsAt
+  const from = Date.parse(checkedInAt)
   const latest = at <= end(a) + CHANGEOVER_MS ? at : end(a)
-  const checkedOutAt = Math.max(Math.min(latest, nextCheckIn(list, a) ?? latest), Date.parse(checkedInAt))
+  const checkedOutAt = Math.max(Math.min(latest, nextCheckIn(list, a, from) ?? latest), from)
   return { id: a.id, checkedInAt, checkedOutAt: iso(checkedOutAt) }
 }

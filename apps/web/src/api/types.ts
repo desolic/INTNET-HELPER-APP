@@ -96,8 +96,10 @@ export interface LeadAssignment {
   experience: string | null
   checkedInAt: string | null
   checkedOutAt: string | null
-  /** Laut letztem Eintrag noch aus der Schicht davor da, für diese aber nicht bestätigt */
-  continuing: boolean
+  /** Ab wann der Check-in von Hand geht */
+  checkInFrom: string
+  /** Einteilung davor, aus der die Person laut letztem Eintrag noch da ist. Für diese Schicht ist sie nicht bestätigt. */
+  continuingFrom: string | null
   /** SHA-256 des QR-Inhalts, damit der Scanner auch ohne Verbindung den Namen nennt */
   qrHash: string
 }
@@ -117,8 +119,6 @@ export interface LeadArea {
   area: { id: number; name: string }
   /** Uhr des Servers beim Laden */
   now: string
-  /** So viele Minuten vor Beginn geht der Check-in frühestens. */
-  earlyMinutes: number
   /** So viele Minuten nach Beginn gilt als fehlend, wer nicht eingecheckt ist (LH-F-31). */
   toleranceMinutes: number
   shifts: LeadShift[]

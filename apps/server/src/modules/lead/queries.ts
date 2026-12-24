@@ -2,7 +2,7 @@ import { HELPER_QR_PREFIX } from '@roa/shared'
 import { sql } from 'kysely'
 import type { Database } from '../../db/index.js'
 import { sha256 } from '../../lib/crypto.js'
-import { type Attendance, continuingFrom } from './attendance.js'
+import { type Attendance, checkInOpensAt, continuingFrom } from './attendance.js'
 
 export interface LeadAssignmentDto {
   id: string
@@ -14,6 +14,8 @@ export interface LeadAssignmentDto {
   experience: string | null
   checkedInAt: string | null
   checkedOutAt: string | null
+  /** Ab wann der Check-in von Hand geht (checkInOpensAt) */
+  checkInFrom: string
   /** Einteilung davor, aus der die Person laut letztem Eintrag noch da ist, sonst null (continuingFrom) */
   continuingFrom: string | null
   /**
@@ -41,7 +43,7 @@ export interface LeadShiftDto {
 const PHONE_HOURS = 4
 
 /** Alle Schichten eines Bereichs mit den eingeteilten Personen (LH-F-80). */
-export async function listAreaShifts(db: Database, areaId: number): Promise<LeadShiftDto[]> {
+export async function listAreaShifts(db: Database, areaId: number, earlyMinutes: number): Promise<LeadShiftDto[]> {
   const shifts = await db
     .selectFrom('shift')
     .select([
@@ -98,6 +100,7 @@ export async function listAreaShifts(db: Database, areaId: number): Promise<Lead
           experience: confirmed ? null : p.experience,
           checkedInAt: p.checkedInAt,
           checkedOutAt: p.checkedOutAt,
+          checkInFrom: new Date(checkInOpensAt(confirmedShifts(p.userId), p, earlyMinutes)).toISOString(),
           continuingFrom: (confirmed && continuingFrom(confirmedShifts(p.userId), p)?.id) || null,
           qrHash: sha256(HELPER_QR_PREFIX + p.qrToken),
         }

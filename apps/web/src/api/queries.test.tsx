@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, renderHook } from '@testing-library/react'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, renderHook } from '@testing-library/react'
 import { del as deleteStored } from 'idb-keyval'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,8 +10,11 @@ import {
   OFFLINE_CACHE_KEY,
   qk,
   syncAccountAcrossTabs,
+  useAttendance,
   useChangePassword,
+  useDecide,
   useDeleteAccount,
+  useLeadArea,
   useLogin,
   useLogout,
   useMe,
@@ -22,6 +25,7 @@ import {
   useSavePreferences,
   useUpdateProfile,
 } from './queries'
+import { createQueryClient } from './query-client'
 import { forgetScans } from './scan-queue'
 
 vi.mock('../pwa/push', () => ({
@@ -544,5 +548,37 @@ describe('useQr', () => {
     const { result } = renderHook(() => useQr(), { wrapper })
     await vi.waitFor(() => expect(result.current.isError).toBe(true))
     expect(result.current.data).toBe('code-des-ersten-kontos')
+  })
+})
+
+describe('Einträge der Bereichsleitung ohne Verbindung', () => {
+  afterEach(() => onlineManager.setOnline(true))
+
+  // Mit den Einstellungen der App: Ohne Wiederholungen fiele nicht auf, dass das Nachladen auf eine Verbindung wartet.
+  it.each([
+    ['Check-in', () => useAttendance(7), { id: 'a', type: 'check_in' }],
+    ['Freigabe', () => useDecide(7), { id: 'a', approve: true }],
+  ])('melden beim %s sofort, dass es nicht ging', async (_name, useChange, input) => {
+    const lost = new ApiRequestError(0, 'network')
+    const qc = createQueryClient()
+    qc.setQueryData(qk.leadArea(7), { shifts: [] })
+    vi.mocked(get).mockRejectedValue(lost)
+    vi.mocked(post).mockRejectedValue(lost)
+    onlineManager.setOnline(false)
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    )
+    const use = () => ({ area: useLeadArea(7), change: useChange() as ReturnType<typeof useAttendance> })
+    const { result } = renderHook(use, { wrapper })
+    act(() => result.current.change.mutate(input as Parameters<typeof result.current.change.mutate>[0]))
+    await vi.waitFor(() => expect(result.current.change.error).toBe(lost))
+    expect(result.current.change.isPending).toBe(false)
+
+    // Mit Verbindung lädt die Übersicht von selbst nach.
+    const area = { shifts: [{ id: 1, assignments: [] }] }
+    vi.mocked(get).mockResolvedValue(area)
+    act(() => onlineManager.setOnline(true))
+    // Vor der ersten Wiederholung wartet TanStack Query eine Sekunde, genauso lange wie waitFor ohne Angabe.
+    await vi.waitFor(() => expect(result.current.area.data).toEqual(area), 3_000)
   })
 })

@@ -10,18 +10,25 @@ import { deliverNow, enqueueNotification, loadShiftSnapshot } from './service.js
  */
 const routes: FastifyPluginAsync = async (app) => {
   const enqueueFor = async (
-    kind: 'assignment_added' | 'assignment_approved' | 'assignment_rejected' | 'assignment_cancelled',
+    kind:
+      | 'assignment_added'
+      | 'assignment_approved'
+      | 'assignment_rejected'
+      | 'assignment_reopened'
+      | 'assignment_cancelled',
     assignmentId: string,
     extra: { source?: 'self' | 'proposal' | 'emergency' | 'orga' } = {},
   ) => {
     const snap = await loadShiftSnapshot(app.db, assignmentId)
     if (!snap) return
-    const { status: _status, checkedInAt: _checkedInAt, userId, ...data } = snap
+    const { status: _status, checkedInAt: _checkedInAt, userId, decidedAt, ...data } = snap
     const id = await enqueueNotification(app.db, {
       userId,
       kind,
-      data: { ...data, ...extra },
-      dedupeKey: `${kind}:${assignmentId}`,
+      data: { ...data, ...extra, ...(kind === 'assignment_approved' && { decidedAt }) },
+      // Nach dem Zurücknehmen einer Freigabe ist die nächste eine neue Entscheidung. Das Zurücknehmen selbst meldet
+      // lead/routes.ts nur einmal.
+      dedupeKey: kind === 'assignment_reopened' ? undefined : [kind, assignmentId, decidedAt].filter(Boolean).join(':'),
       // Nach Schichtende ist die Nachricht überholt.
       expiresAt: snap.endsAt,
     })
@@ -38,6 +45,9 @@ const routes: FastifyPluginAsync = async (app) => {
   app.events.on('assignment.decided', async (e) => {
     await enqueueFor(e.approved ? 'assignment_approved' : 'assignment_rejected', e.assignmentId)
   })
+
+  // Freigabe zurückgenommen. Wer die Zusage noch nicht bekommen hat, erfährt davon nichts (currentData in service.ts).
+  app.events.on('assignment.reopened', (e) => enqueueFor('assignment_reopened', e.assignmentId))
 
   // Von jemand anderem ausgetragen (Orga oder Bereichsleitung).
   app.events.on('assignment.cancelled', async (e) => {

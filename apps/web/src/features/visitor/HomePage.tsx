@@ -3,13 +3,16 @@ import { Link } from 'react-router'
 import { useFestival, useMe, useMyShifts } from '../../api/queries'
 import { Card, Loading, NotLoaded } from '../../components/ui'
 import { formatDate, formatLongDay, formatTimeRange } from '../../lib/format'
+import { RejectedScans } from '../lead/RejectedScans'
 
 export function HomePage() {
   const { t } = useTranslation()
   const festival = useFestival()
   const me = useMe()
   const myShifts = useMyShifts(Boolean(me.data))
-  const next = me.data ? myShifts.data?.find((a) => new Date(a.shift.endsAt).getTime() > Date.now()) : undefined
+  const next = me.data
+    ? myShifts.data?.find((a) => !a.checkedOutAt && new Date(a.shift.endsAt).getTime() > Date.now())
+    : undefined
 
   if (festival.isPending && !festival.isPaused) return <Loading />
   return (
@@ -23,6 +26,7 @@ export function HomePage() {
       {festival.data === null && <p className="muted">{t('home.noFestival')}</p>}
       {festival.data === undefined && <NotLoaded query={festival} />}
 
+      <RejectedScans />
       {next && (
         <Card>
           <h2>{t('shift.next')}</h2>

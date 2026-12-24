@@ -18,6 +18,8 @@ describe('Anfragegrenzen je Konto', () => {
     { method: 'PUT', url: '/api/push/subscription', max: 20 },
     { method: 'POST', url: '/api/me/password', max: 10 },
     { method: 'POST', url: '/api/shifts/1/signup', max: 30 },
+    // Beim Schichtwechsel scannen mehrere Bereichsleitungen im selben WLAN.
+    { method: 'POST', url: '/api/lead/scan', max: 120 },
   ] as const)('$method $url: $max Anfragen, unabhängig von der Adresse', async ({ method, url, max }) => {
     const a = await register()
     const b = await register()

@@ -1,4 +1,4 @@
-import type { AttendanceInput } from '@roa/shared'
+import type { AttendanceInput, DecisionInput } from '@roa/shared'
 import {
   type Query,
   type QueryClient,
@@ -16,6 +16,7 @@ import type {
   AvailabilitySlot,
   Festival,
   LeadArea,
+  LeadAssignment,
   Me,
   MyAssignment,
   Shift,
@@ -170,12 +171,10 @@ export function useFestival() {
   })
 }
 
+export const fetchAreas = async () => (await get<{ areas: Area[] }>('/festival/areas')).areas
+
 export function useAreas() {
-  return useQuery({
-    queryKey: qk.areas,
-    queryFn: async () => (await get<{ areas: Area[] }>('/festival/areas')).areas,
-    staleTime: 10 * 60_000,
-  })
+  return useQuery({ queryKey: qk.areas, queryFn: fetchAreas, staleTime: 10 * 60_000 })
 }
 
 export function useShifts() {
@@ -217,6 +216,8 @@ export function usePreferences() {
   return useQuery({ queryKey: qk.preferences, queryFn: fetchPreferences })
 }
 
+export const fetchLeadArea = (areaId: number) => get<LeadArea>(`/lead/areas/${areaId}`)
+
 /**
  * Schichten eines Bereichs für die Bereichsleitung (LH-F-80). Lädt laufend nach, solange die Seite sichtbar ist: Andere
  * checken gleichzeitig ein.
@@ -224,28 +225,70 @@ export function usePreferences() {
 export function useLeadArea(areaId: number) {
   return useQuery({
     queryKey: qk.leadArea(areaId),
-    queryFn: () => get<LeadArea>(`/lead/areas/${areaId}`),
+    queryFn: () => fetchLeadArea(areaId),
     refetchInterval: 30_000,
   })
 }
 
-/** Freigeben oder ablehnen (LH-F-14). Gilt als laufend, bis die Übersicht den neuen Stand zeigt. */
+/**
+ * Trägt in die geladene Übersicht ein, was der Server gerade bestätigt hat, `null` entfernt die Einteilung. Scheitert das
+ * Nachladen bei schwachem Empfang, stünde dort sonst weiter der alte Stand. Der Zeitpunkt des Ladens bleibt: Alles andere
+ * ist nicht neuer.
+ */
+export function changeAssignment(
+  qc: QueryClient,
+  areaId: number,
+  id: string,
+  values: Partial<Omit<LeadAssignment, 'id'>> | null,
+): void {
+  const queryKey = qk.leadArea(areaId)
+  const updatedAt = qc.getQueryState(queryKey)?.dataUpdatedAt
+  const apply = (a: LeadAssignment) => (a.id !== id ? [a] : values ? [{ ...a, ...values }] : [])
+  qc.setQueryData<LeadArea>(
+    queryKey,
+    (data) =>
+      data && { ...data, shifts: data.shifts.map((s) => ({ ...s, assignments: s.assignments.flatMap(apply) })) },
+    { updatedAt },
+  )
+}
+
+/**
+ * Lädt die Übersicht nach einer Änderung neu. Wer das Ergebnis abwartet, sieht danach den neuen Stand. Ohne Verbindung
+ * gibt es nichts abzuwarten: TanStack Query hält das Nachladen an, bis das Gerät wieder online ist, und so lange fehlte
+ * die Fehlermeldung.
+ */
+function useReload(areaId: number) {
+  const qc = useQueryClient()
+  return async (err: unknown) => {
+    const reloaded = qc.invalidateQueries({ queryKey: qk.leadArea(areaId) })
+    if (!(err instanceof ApiRequestError && err.code === 'network')) await reloaded
+  }
+}
+
+/** Freigeben, ablehnen oder die Freigabe zurücknehmen (`null`, LH-F-14) */
 export function useDecide(areaId: number) {
   const qc = useQueryClient()
+  const reload = useReload(areaId)
   return useMutation({
-    mutationFn: ({ id, approve }: { id: string; approve: boolean }) =>
+    mutationFn: ({ id, approve }: { id: string } & DecisionInput) =>
       post<void>(`/lead/assignments/${id}/decision`, { approve }),
-    onSettled: () => qc.invalidateQueries({ queryKey: qk.leadArea(areaId) }),
+    onSuccess: (_data, { id, approve }) => {
+      const status = approve ? 'confirmed' : 'pending_approval'
+      changeAssignment(qc, areaId, id, approve === false ? null : { status })
+      void reload(null)
+    },
+    // Gilt als laufend, bis die Übersicht den Grund zeigt, etwa dass schon jemand anderes entschieden hat.
+    onError: reload,
   })
 }
 
-/** Check-in oder Schichtende von Hand, wie useDecide. */
+/** Check-in oder Schichtende von Hand. Gilt als laufend, bis die Übersicht den neuen Stand zeigt. */
 export function useAttendance(areaId: number) {
-  const qc = useQueryClient()
+  const reload = useReload(areaId)
   return useMutation({
     mutationFn: ({ id, ...input }: { id: string } & AttendanceInput) =>
       post<void>(`/lead/assignments/${id}/attendance`, input),
-    onSettled: () => qc.invalidateQueries({ queryKey: qk.leadArea(areaId) }),
+    onSettled: (_data, err) => reload(err),
   })
 }
 

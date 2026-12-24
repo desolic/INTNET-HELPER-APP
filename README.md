@@ -5,7 +5,7 @@ DESOLIC-IT PROJECT 67Z782
 Helfer- und Festival-App für das Römersee Open Air: eine Eigenentwicklung als Progressive Web App (PWA) mit Schichten
 und Infos für Helfer, Steuerung für Bereichsleitungen und Orga sowie Programm und Infos für Besucher.
 
-Stand 23.12.2026: in Entwicklung. Schicht-Infos gehen per Web Push raus und zusätzlich per E-Mail, wenn Push nicht
+Stand 24.12.2026: in Entwicklung. Schicht-Infos gehen per Web Push raus und zusätzlich per E-Mail, wenn Push nicht
 ankommt (LH-F-50, LH-F-52). Bereichsleitungen sehen die Besetzung ihrer Schichten, geben Eintragungen frei und checken
 Helfer per QR-Code ein, auch ohne Verbindung (LH-F-80 bis LH-F-82). Push und Kamera sind auf echten Geräten noch nicht
 getestet.
@@ -96,7 +96,7 @@ Die Emulation ersetzt keinen Test auf echten Geräten.
 ## Dokumentation
 
 - [Lastenheft](docs/lastenheft.md): was die App leisten soll (Entwurf, vom Verein noch zu bestätigen)
-- [Pflichtenheft](docs/pflichtenheft.md): wie die Anforderungen umgesetzt werden (Version 0.3 vom 23.12.2026 mit
+- [Pflichtenheft](docs/pflichtenheft.md): wie die Anforderungen umgesetzt werden (Version 0.3 vom 24.12.2026 mit
   der Entscheidung für die Eigenentwicklung als PWA, Architektur, Datenmodell und Stand je Anforderung)
 - [CI](docs/ci.md): Farben, Schrift und Logo von roemersee.de, ihre Umsetzung in der App und der Umgang mit Notch,
   Dynamic Island und Android-Aussparungen
