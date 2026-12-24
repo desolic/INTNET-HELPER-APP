@@ -15,6 +15,8 @@ export interface AppEvents {
   }
   'assignment.cancelled': { assignmentId: string; shiftId: number; userId: string; byUserId: string }
   'assignment.decided': { assignmentId: string; shiftId: number; userId: string; approved: boolean }
+  /** Freigabe zurückgenommen, die Entscheidung steht wieder aus */
+  'assignment.reopened': { assignmentId: string; shiftId: number; userId: string }
   'assignment.checked_in': { assignmentId: string; shiftId: number; userId: string }
   'news.published': { newsId: number; sendPush: boolean }
 }

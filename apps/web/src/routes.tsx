@@ -8,7 +8,7 @@ import { MyShiftsPage } from './features/helper/MyShiftsPage'
 import { ProfilePage } from './features/helper/ProfilePage'
 import { QrPage } from './features/helper/QrPage'
 import { ShiftPlanPage } from './features/helper/ShiftPlanPage'
-import { LeadPage } from './features/lead/pages'
+import { LeadAreaPage, LeadIndexPage, LeadLayout, LeadScanPage } from './features/lead/LeadPages'
 import { ImprintPage, PrivacyPage } from './features/legal/pages'
 import { NotFoundPage } from './features/NotFoundPage'
 import { OrgaPage } from './features/orga/pages'
@@ -42,8 +42,16 @@ export const router = createBrowserRouter([
           { path: 'profil', element: <ProfilePage /> },
         ],
       },
-      // Bereichsleitung und Orga
-      { path: 'bereich/*', element: <LeadPage /> },
+      // Bereichsleitung (LH-F-80 bis LH-F-82) und Orga
+      {
+        path: 'bereich',
+        element: <LeadLayout />,
+        children: [
+          { index: true, element: <LeadIndexPage /> },
+          { path: ':areaId', element: <LeadAreaPage /> },
+          { path: ':areaId/scannen', element: <LeadScanPage /> },
+        ],
+      },
       { path: 'orga/*', element: <OrgaPage /> },
       { path: 'impressum', element: <ImprintPage /> },
       { path: 'datenschutz', element: <PrivacyPage /> },

@@ -1,20 +1,28 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react'
+import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from 'react'
+
+/** Mindestens 3,5 Sekunden, lange Meldungen länger, damit Zeit zum Lesen bleibt. */
+const duration = (message: string) => Math.max(3500, message.length * 70)
 
 const ToastContext = createContext<(message: string) => void>(() => {})
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [message, setMessage] = useState<string | null>(null)
-  const show = useCallback((m: string) => setMessage(m), [])
-  useEffect(() => {
-    if (!message) return
-    const id = setTimeout(() => setMessage(null), 3500)
-    return () => clearTimeout(id)
-  }, [message])
+  const [toasts, setToasts] = useState<{ id: number; message: string }[]>([])
+  const nextId = useRef(0)
+  // Mehrere Meldungen stehen untereinander: Ein Fehler ist vielleicht nur hier zu sehen, keine darf ihn verdrängen.
+  const show = useCallback((message: string) => {
+    const id = nextId.current++
+    setToasts((list) => [...list.filter((toast) => toast.message !== message), { id, message }])
+    setTimeout(() => setToasts((list) => list.filter((toast) => toast.id !== id)), duration(message))
+  }, [])
   return (
     <ToastContext.Provider value={show}>
       {children}
-      <div aria-live="polite" aria-atomic="true">
-        {message && <div className="toast">{message}</div>}
+      <div className="toasts" aria-live="polite">
+        {toasts.map(({ id, message }) => (
+          <div key={id} className="toast">
+            {message}
+          </div>
+        ))}
       </div>
     </ToastContext.Provider>
   )

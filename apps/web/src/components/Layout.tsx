@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, NavLink, Outlet } from 'react-router'
+import { Link, NavLink, Outlet, useMatch } from 'react-router'
 import { useMe } from '../api/queries'
+import { usePreparedScanner, useSendScans } from '../features/lead/scans'
 import { useOnline } from '../lib/online'
 import { usePushStateReport } from '../pwa/push'
 import { useServiceWorker } from '../pwa/register'
@@ -16,6 +17,10 @@ export function Layout() {
   const me = useMe()
   // Hier statt im Helferbereich: Die installierte App startet auf der Startseite (start_url „/“).
   usePushStateReport(me.data?.id)
+  // Wartende Scans gehen auch dann raus, wenn die Bereichsleitung gerade eine andere Seite offen hat.
+  useSendScans()
+  usePreparedScanner()
+  const leading = useMatch('/bereich/*')
   const items = [
     { to: '/', label: t('nav.home'), icon: <HomeIcon />, end: true },
     { to: '/programm', label: t('nav.program'), icon: <ProgramIcon /> },
@@ -55,7 +60,13 @@ export function Layout() {
       </main>
       <nav className="bottom-nav" aria-label={t('nav.main')}>
         {items.map((i) => (
-          <NavLink key={i.to} to={i.to} end={i.end}>
+          <NavLink
+            key={i.to}
+            to={i.to}
+            end={i.end}
+            // Zur Bereichsleitung geht es über den Helferbereich.
+            className={({ isActive }) => (isActive || (leading && i.to === '/helfer') ? 'active' : '')}
+          >
             {i.icon}
             <span>{i.label}</span>
           </NavLink>

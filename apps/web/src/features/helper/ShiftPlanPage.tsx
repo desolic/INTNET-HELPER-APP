@@ -30,7 +30,8 @@ export function ShiftPlanPage() {
   const now = Date.now()
   const visible = all.filter(
     (s) =>
-      new Date(s.endsAt).getTime() > now &&
+      // Eintragen geht nur vor Beginn. Eine eigene Schicht bleibt bis zum Ende stehen.
+      new Date(s.myStatus ? s.endsAt : s.startsAt).getTime() > now &&
       (!day || dayKey(s.startsAt) === day) &&
       (!areaId || String(s.areaId) === areaId) &&
       (!onlyFree || s.free > 0 || s.myStatus),

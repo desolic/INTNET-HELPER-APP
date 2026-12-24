@@ -11,8 +11,11 @@ export class ApiRequestError extends Error {
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
-export async function api<T>(path: string, options: { method?: Method; body?: unknown } = {}): Promise<T> {
-  const { method = 'GET', body } = options
+export async function api<T>(
+  path: string,
+  options: { method?: Method; body?: unknown; signal?: AbortSignal } = {},
+): Promise<T> {
+  const { method = 'GET', body, signal } = options
   let res: Response
   try {
     res = await fetch(`/api${path}`, {
@@ -20,6 +23,7 @@ export async function api<T>(path: string, options: { method?: Method; body?: un
       credentials: 'same-origin',
       headers: body !== undefined ? { 'content-type': 'application/json' } : {},
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
     })
   } catch {
     throw new ApiRequestError(0, 'network')
@@ -34,7 +38,8 @@ export async function api<T>(path: string, options: { method?: Method; body?: un
 }
 
 export const get = <T>(path: string) => api<T>(path)
-export const post = <T>(path: string, body?: unknown) => api<T>(path, { method: 'POST', body: body ?? {} })
+export const post = <T>(path: string, body?: unknown, signal?: AbortSignal) =>
+  api<T>(path, { method: 'POST', body: body ?? {}, signal })
 export const put = <T>(path: string, body: unknown) => api<T>(path, { method: 'PUT', body })
 export const patch = <T>(path: string, body: unknown) => api<T>(path, { method: 'PATCH', body })
 export const del = <T>(path: string, body?: unknown) => api<T>(path, { method: 'DELETE', body })

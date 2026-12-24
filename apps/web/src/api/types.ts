@@ -1,6 +1,6 @@
 // Antworttypen der API. Sie spiegeln die DTOs des Servers (apps/server/src/modules/*).
 
-import type { NotifyEmailMode } from '@roa/shared'
+import type { NotifyEmailMode, ScanType, ShiftKind } from '@roa/shared'
 
 export interface Me {
   id: string
@@ -82,6 +82,59 @@ export interface MyAssignment {
     startsAt: string
     endsAt: string
     notes: string | null
+  }
+}
+
+/** Eingeteilte Person in der Ansicht der Bereichsleitung (LH-F-80) */
+export interface LeadAssignment {
+  id: string
+  status: 'pending_approval' | 'confirmed'
+  displayName: string
+  /** Nur bei bestätigten Einteilungen und bis kurz nach der Schicht */
+  phone: string | null
+  /** Nur solange die Freigabe aussteht */
+  experience: string | null
+  checkedInAt: string | null
+  checkedOutAt: string | null
+  /** Ab wann der Check-in von Hand geht */
+  checkInFrom: string
+  /** Einteilung davor, aus der die Person laut letztem Eintrag noch da ist. Für diese Schicht ist sie nicht bestätigt. */
+  continuingFrom: string | null
+  /** SHA-256 des QR-Inhalts, damit der Scanner auch ohne Verbindung den Namen nennt */
+  qrHash: string
+}
+
+export interface LeadShift {
+  id: number
+  title: string | null
+  kind: ShiftKind
+  startsAt: string
+  endsAt: string
+  capacity: number
+  requiredCount: number
+  assignments: LeadAssignment[]
+}
+
+export interface LeadArea {
+  area: { id: number; name: string }
+  /** Uhr des Servers beim Laden */
+  now: string
+  /** So viele Minuten nach Beginn gilt als fehlend, wer nicht eingecheckt ist (LH-F-31). */
+  toleranceMinutes: number
+  shifts: LeadShift[]
+}
+
+/** Antwort auf einen Scan. `action` ist null, wenn sich nichts geändert hat, z. B. bei einem doppelten Scan. */
+export interface ScanResult {
+  action: ScanType | null
+  assignment: {
+    id: string
+    displayName: string
+    title: string | null
+    startsAt: string
+    endsAt: string
+    checkedInAt: string | null
+    checkedOutAt: string | null
   }
 }
 

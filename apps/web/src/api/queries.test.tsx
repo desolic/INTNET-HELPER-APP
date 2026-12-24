@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, renderHook } from '@testing-library/react'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, renderHook } from '@testing-library/react'
 import { del as deleteStored } from 'idb-keyval'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,8 +10,11 @@ import {
   OFFLINE_CACHE_KEY,
   qk,
   syncAccountAcrossTabs,
+  useAttendance,
   useChangePassword,
+  useDecide,
   useDeleteAccount,
+  useLeadArea,
   useLogin,
   useLogout,
   useMe,
@@ -22,6 +25,8 @@ import {
   useSavePreferences,
   useUpdateProfile,
 } from './queries'
+import { createQueryClient } from './query-client'
+import { forgetScans } from './scan-queue'
 
 vi.mock('../pwa/push', () => ({
   currentPushEndpoint: vi.fn(),
@@ -36,6 +41,7 @@ vi.mock('./client', async (importOriginal) => ({
   put: vi.fn(),
   del: vi.fn(),
 }))
+vi.mock('./scan-queue', () => ({ forgetScans: vi.fn() }))
 vi.mock('idb-keyval', () => ({ del: vi.fn() }))
 
 const ME = { id: '11111111-1111-4111-8111-111111111111', pushDeviceCount: 1 }
@@ -302,6 +308,54 @@ describe('useMe', () => {
   })
 })
 
+describe('Rechte einer Bereichsleitung', () => {
+  it('entfernt beim Laden des Kontos Bereiche, die die Person nicht mehr leitet', async () => {
+    const { qc, wrapper } = setup()
+    qc.setQueryData(qk.leadArea(7), 'Bar')
+    qc.setQueryData(qk.leadArea(8), 'Küche')
+    vi.mocked(get).mockResolvedValue({ user: { ...ME, isOrga: false, leadAreaIds: [8] } })
+    renderHook(() => useMe({ alwaysFresh: true }), { wrapper })
+    await vi.waitFor(() => expect(qc.getQueryData(qk.leadArea(7))).toBeUndefined())
+    expect(qc.getQueryData(qk.leadArea(8))).toBe('Küche')
+  })
+
+  it('lässt der Orga alle Bereiche', async () => {
+    const { qc, wrapper } = setup()
+    qc.setQueryData(qk.leadArea(7), 'Bar')
+    const orga = { ...ME, isOrga: true, leadAreaIds: [], pushDeviceCount: 5 }
+    vi.mocked(get).mockResolvedValue({ user: orga })
+    renderHook(() => useMe({ alwaysFresh: true }), { wrapper })
+    await vi.waitFor(() => expect(qc.getQueryData(qk.me)).toEqual(orga))
+    expect(qc.getQueryData(qk.leadArea(7))).toBe('Bar')
+  })
+})
+
+describe('Wartende Scans', () => {
+  it('verschwinden beim Abmelden und Löschen des Kontos', async () => {
+    for (const [hook, input] of [
+      [useLogout, undefined],
+      [useDeleteAccount, 'passwort'],
+    ] as const) {
+      vi.mocked(forgetScans).mockClear()
+      const { wrapper } = setup()
+      const { result } = renderHook(() => (hook as () => { mutateAsync: (i: unknown) => Promise<unknown> })(), {
+        wrapper,
+      })
+      await result.current.mutateAsync(input)
+      expect(forgetScans).toHaveBeenCalledExactlyOnceWith(ME.id)
+    }
+  })
+
+  it('bleiben, wenn nur die Sitzung endet', async () => {
+    vi.mocked(forgetScans).mockClear()
+    const { qc, wrapper } = setup()
+    vi.mocked(get).mockResolvedValue({ user: null })
+    renderHook(() => useMe({ alwaysFresh: true }), { wrapper })
+    await vi.waitFor(() => expect(qc.getQueryData(qk.me)).toBeNull())
+    expect(forgetScans).not.toHaveBeenCalled()
+  })
+})
+
 describe('syncAccountAcrossTabs', () => {
   /** Verbindet alle Instanzen mit demselben Namen wie der Browser: Die sendende bekommt ihre Nachricht nicht selbst. */
   class FakeChannel {
@@ -494,5 +548,37 @@ describe('useQr', () => {
     const { result } = renderHook(() => useQr(), { wrapper })
     await vi.waitFor(() => expect(result.current.isError).toBe(true))
     expect(result.current.data).toBe('code-des-ersten-kontos')
+  })
+})
+
+describe('Einträge der Bereichsleitung ohne Verbindung', () => {
+  afterEach(() => onlineManager.setOnline(true))
+
+  // Mit den Einstellungen der App: Ohne Wiederholungen fiele nicht auf, dass das Nachladen auf eine Verbindung wartet.
+  it.each([
+    ['Check-in', () => useAttendance(7), { id: 'a', type: 'check_in' }],
+    ['Freigabe', () => useDecide(7), { id: 'a', approve: true }],
+  ])('melden beim %s sofort, dass es nicht ging', async (_name, useChange, input) => {
+    const lost = new ApiRequestError(0, 'network')
+    const qc = createQueryClient()
+    qc.setQueryData(qk.leadArea(7), { shifts: [] })
+    vi.mocked(get).mockRejectedValue(lost)
+    vi.mocked(post).mockRejectedValue(lost)
+    onlineManager.setOnline(false)
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    )
+    const use = () => ({ area: useLeadArea(7), change: useChange() as ReturnType<typeof useAttendance> })
+    const { result } = renderHook(use, { wrapper })
+    act(() => result.current.change.mutate(input as Parameters<typeof result.current.change.mutate>[0]))
+    await vi.waitFor(() => expect(result.current.change.error).toBe(lost))
+    expect(result.current.change.isPending).toBe(false)
+
+    // Mit Verbindung lädt die Übersicht von selbst nach.
+    const area = { shifts: [{ id: 1, assignments: [] }] }
+    vi.mocked(get).mockResolvedValue(area)
+    act(() => onlineManager.setOnline(true))
+    // Vor der ersten Wiederholung wartet TanStack Query eine Sekunde, genauso lange wie waitFor ohne Angabe.
+    await vi.waitFor(() => expect(result.current.area.data).toEqual(area), 3_000)
   })
 })

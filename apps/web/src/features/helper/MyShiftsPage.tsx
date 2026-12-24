@@ -60,7 +60,7 @@ export function MyShiftsPage() {
                   {a.status === 'pending_approval' ? (
                     <Badge kind="warning">{t('shift.pending')}</Badge>
                   ) : (
-                    <Badge kind="success">{t('shift.signedUp')}</Badge>
+                    <Badge kind="success">{t(a.checkedOutAt ? 'shift.checkedOut' : 'shift.signedUp')}</Badge>
                   )}
                   {a.shift.kind !== 'regular' && <Badge kind="info">{t(`shift.kind.${a.shift.kind}`)}</Badge>}
                 </div>

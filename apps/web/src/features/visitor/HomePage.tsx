@@ -3,13 +3,16 @@ import { Link } from 'react-router'
 import { useFestival, useMe, useMyShifts } from '../../api/queries'
 import { Card, Loading, NotLoaded } from '../../components/ui'
 import { formatDate, formatLongDay, formatTimeRange } from '../../lib/format'
+import { RejectedScans } from '../lead/RejectedScans'
 
 export function HomePage() {
   const { t } = useTranslation()
   const festival = useFestival()
   const me = useMe()
   const myShifts = useMyShifts(Boolean(me.data))
-  const next = me.data ? myShifts.data?.find((a) => new Date(a.shift.endsAt).getTime() > Date.now()) : undefined
+  const next = me.data
+    ? myShifts.data?.find((a) => !a.checkedOutAt && new Date(a.shift.endsAt).getTime() > Date.now())
+    : undefined
 
   if (festival.isPending && !festival.isPaused) return <Loading />
   return (
@@ -23,6 +26,7 @@ export function HomePage() {
       {festival.data === null && <p className="muted">{t('home.noFestival')}</p>}
       {festival.data === undefined && <NotLoaded query={festival} />}
 
+      <RejectedScans />
       {next && (
         <Card>
           <h2>{t('shift.next')}</h2>
@@ -31,6 +35,22 @@ export function HomePage() {
             {formatTimeRange(next.shift.startsAt, next.shift.endsAt)} {t('common.oClock')} · {next.shift.areaName}
           </p>
           <Link to="/helfer">{t('helper.tabs.myShifts')}</Link>
+        </Card>
+      )}
+
+      {me.data && me.data.leadAreaIds.length > 0 && (
+        <Card>
+          <h2>{t('nav.lead')}</h2>
+          <div className="row">
+            {me.data.leadAreaIds.length === 1 && (
+              <Link className="btn btn-primary" to={`/bereich/${me.data.leadAreaIds[0]}/scannen`}>
+                {t('lead.scan.open')}
+              </Link>
+            )}
+            <Link className="btn btn-secondary" to="/bereich">
+              {t('lead.overview')}
+            </Link>
+          </div>
         </Card>
       )}
 

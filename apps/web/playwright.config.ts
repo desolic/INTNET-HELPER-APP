@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test'
 
 /**
  * Ende-zu-Ende-Tests gegen einen laufenden Server mit gebauter App und Testdaten:
- *   pnpm build && pnpm db:seed -- --reset
+ *   pnpm build && pnpm db:seed -- --reset --live
  *   PUBLIC_URL=http://localhost:3000 WEB_DIST_DIR=../web/dist pnpm --filter @roa/server start
  *   pnpm --filter @roa/web e2e
  * Der Server braucht dafür VAPID-Schlüssel (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, siehe apps/server/.env.example),

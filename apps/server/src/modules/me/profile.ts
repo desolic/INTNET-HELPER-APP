@@ -1,5 +1,6 @@
 import type { NotifyEmailMode } from '@roa/shared'
 import type { Database } from '../../db/index.js'
+import { loadLeadAreaIds } from '../../lib/auth.js'
 
 export interface MeDto {
   id: string
@@ -35,7 +36,6 @@ export async function loadMe(db: Database, userId: string): Promise<MeDto> {
     ])
     .where('id', '=', userId)
     .executeTakeFirstOrThrow()
-  const leads = await db.selectFrom('area_lead').select('area_id').where('user_id', '=', userId).execute()
   const push = await db
     .selectFrom('push_subscription')
     .select((eb) => eb.fn.countAll<string>().as('n'))
@@ -44,7 +44,7 @@ export async function loadMe(db: Database, userId: string): Promise<MeDto> {
   return {
     ...u,
     notifyEmail: u.notifyEmail as NotifyEmailMode,
-    leadAreaIds: leads.map((l) => l.area_id),
+    leadAreaIds: await loadLeadAreaIds(db, userId),
     pushDeviceCount: Number(push.n),
   }
 }

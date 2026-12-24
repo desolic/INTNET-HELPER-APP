@@ -4,10 +4,11 @@ import { qk } from './queries'
 
 export function createQueryClient(): QueryClient {
   // Lehnt der Server eine Anfrage ohne gültige Sitzung ab, das Konto neu laden: Danach zeigt die App die Anmeldung.
+  // Ebenso ohne ausreichende Rechte: Leitet die Person einen Bereich nicht mehr, verschwinden damit dessen Daten.
   // Am Code erkannt, nicht am Status 401, den auch ein falsches Passwort liefert (invalid_credentials). `exact`, sonst
   // lüden auch die Abfragen unter „me“ neu, deren 401 hier wieder ankäme.
   const onError = (err: unknown) => {
-    if (err instanceof ApiRequestError && err.code === 'unauthorized')
+    if (err instanceof ApiRequestError && (err.code === 'unauthorized' || err.code === 'forbidden'))
       void queryClient.invalidateQueries({ queryKey: qk.me, exact: true })
   }
   const queryClient = new QueryClient({

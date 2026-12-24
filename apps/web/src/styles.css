@@ -250,6 +250,12 @@ main {
   gap: 12px;
 }
 
+/* Bei langen Namen und großer Schrift rutscht das Abzeichen nach unten, statt die Seite zu verbreitern. */
+.spread.wrap {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
 .muted {
   color: var(--c-muted);
 }
@@ -274,7 +280,8 @@ main {
   text-decoration: none;
 }
 
-.btn:disabled {
+.btn:disabled,
+.btn[aria-disabled="true"] {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -305,6 +312,11 @@ main {
 
 .btn-block {
   width: 100%;
+}
+
+.btn-big {
+  min-height: 56px;
+  font-size: 1.1rem;
 }
 
 .field {
@@ -485,6 +497,10 @@ select[aria-invalid="true"] {
   white-space: nowrap;
 }
 
+.wrap > .badge {
+  white-space: normal;
+}
+
 /* Abzeichen: volle CI-Farbe mit schwarzer Schrift, in beiden Farbmodi gut lesbar. */
 .badge-success {
   background: var(--c-success);
@@ -572,6 +588,240 @@ select[aria-invalid="true"] {
   display: block;
 }
 
+/* Ansicht der Bereichsleitung */
+/* Mit Hinweis genauso hoch wie ohne, damit die Knöpfe darunter beim Tippen nicht wegrutschen. */
+.loaded-at {
+  border-left: 6px solid transparent;
+  color: var(--c-muted);
+  font-size: 0.875rem;
+  padding: 6px 10px;
+}
+
+/* Platz für zwei Zeilen, damit die Liste nicht springt, wenn ein Hinweis dazukommt. */
+.scanner .loaded-at {
+  min-height: calc(2lh + 12px);
+}
+
+.loaded-at.stale {
+  background: var(--c-warning-soft);
+  border-left-color: var(--c-warning);
+  color: var(--c-text);
+}
+
+.fold {
+  margin-bottom: 12px;
+}
+
+.fold summary {
+  min-height: 44px;
+  padding: 10px 4px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.people {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.people li {
+  border-top: 1px solid var(--c-border);
+  padding: 10px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+/* Telefonnummer links, Knöpfe rechts: So ruft niemand aus Versehen an. */
+.person-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.person-actions > a {
+  padding: 10px 0;
+}
+
+.person-actions > .row {
+  margin-left: auto;
+}
+
+/*
+ * Scanner: füllt den Bildschirm, ohne Kopfzeile, Navigation und Update-Hinweis, auf die man beim Halten des Handys tippen
+ * könnte. Nur die Liste unten scrollt, damit die Kamera immer sichtbar bleibt.
+ */
+body:has(.scanner) :is(.app-top, .bottom-nav, .footer-links, .skip-link) {
+  display: none;
+}
+
+main:has(.scanner) {
+  max-width: none;
+  padding: 0;
+}
+
+.scanner {
+  height: 100dvh;
+  display: grid;
+  grid-template: auto minmax(0, 11fr) minmax(0, 9fr) / minmax(0, 1fr);
+}
+
+.scanner-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--c-nav);
+  color: var(--ci-white);
+  padding: calc(var(--safe-top) + 6px) var(--pad-right) 6px var(--pad-left);
+}
+
+.scanner-bar h1 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.scanner-bar .btn,
+.scanner-restart.btn {
+  color: var(--ci-white);
+  border-color: var(--ci-white);
+}
+
+.scanner-camera {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: var(--ci-black);
+  color: var(--ci-white);
+  overflow: hidden;
+}
+
+.scanner-camera video {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.scanner-restart.btn {
+  position: absolute;
+  top: 8px;
+  right: var(--pad-right);
+  background: rgb(0 0 0 / 0.5);
+  font-size: 0.8rem;
+}
+
+.scanner-off {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--gap) var(--pad-right) var(--gap) var(--pad-left);
+  text-align: center;
+}
+
+.scanner-off .btn {
+  background: var(--ci-white);
+  color: var(--ci-black);
+}
+
+/* Unter dem Knopf „Kamera neu starten“ */
+.scanner-note {
+  position: absolute;
+  inset: 56px 0 auto;
+}
+
+.scanner-note p {
+  margin: 0;
+  padding: 10px var(--pad-right) 10px var(--pad-left);
+  background: rgb(0 0 0 / 0.65);
+}
+
+/* Liegt über dem Kamerabild, damit ein Ergebnis nichts verschiebt, lässt aber auch bei großer Schrift etwas davon frei. */
+.scanner-result {
+  position: relative;
+  max-height: 60%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.scanner-result p {
+  margin: 0;
+}
+
+.scanner-result > p {
+  background: rgb(0 0 0 / 0.65);
+  padding: 10px var(--pad-right) 10px var(--pad-left);
+  text-align: center;
+}
+
+.scan-message {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px var(--pad-right) 10px var(--pad-left);
+  color: var(--c-on-accent);
+}
+
+.scan-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.scan-message strong {
+  font-size: 1.15rem;
+}
+
+.scan-message .btn {
+  color: var(--c-on-accent);
+  border-color: var(--c-on-accent);
+}
+
+/* Ganz oben, sonst läge die Meldung auf kleinen Bildschirmen hinter dem Knopf, der unten stehen bleibt. */
+.scan-message .alert {
+  order: -1;
+  flex: 0 0 100%;
+  margin: 0;
+}
+
+/*
+ * Eigene Zeile, damit neben dem Namen Platz bleibt, rechtsbündig in Daumennähe. Passt bei großer Schrift nicht alles in
+ * das Ergebnis, scrollt nur der Text darüber.
+ */
+.scan-actions {
+  position: sticky;
+  bottom: 0;
+  flex: 0 0 100%;
+  background: inherit;
+  text-align: right;
+}
+
+.scan-symbol {
+  font-size: 1.8rem;
+  font-weight: 800;
+}
+
+.scan-success {
+  background: var(--c-success);
+}
+
+.scan-info {
+  background: var(--c-warning);
+}
+
+.scan-error {
+  background: var(--c-danger);
+}
+
+.scanner-list {
+  overflow-y: auto;
+  padding: 12px var(--pad-right) calc(var(--safe-bottom) + 12px) var(--pad-left);
+}
+
 .loading {
   color: var(--c-muted);
   padding: 24px 0;
@@ -598,17 +848,26 @@ select[aria-invalid="true"] {
   gap: 12px;
 }
 
-.toast {
+.toasts {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
+  left: var(--pad-left);
+  right: var(--pad-right);
   bottom: calc(var(--nav-h) + var(--safe-bottom) + 12px);
+  z-index: 30;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  /* Knöpfe darunter bleiben bedienbar. */
+  pointer-events: none;
+}
+
+.toast {
   background: var(--c-text);
   color: var(--c-bg);
   padding: 10px 16px;
   border-radius: 10px;
-  z-index: 30;
-  max-width: calc(100vw - 32px);
+  max-width: 100%;
+  overflow-wrap: anywhere;
   box-shadow: 0 4px 18px rgb(0 0 0 / 0.2);
 }
 
@@ -679,6 +938,24 @@ dl.meta dd {
   .bottom-nav a {
     min-height: 52px;
   }
+
+  .scanner {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .scanner-bar {
+    grid-column: 1 / -1;
+  }
+
+  /* Die Kamera reicht hier bis zum unteren Rand. */
+  .scan-message,
+  .scanner-result > p {
+    padding-bottom: calc(var(--safe-bottom) + 10px);
+  }
+
+  .scan-actions {
+    bottom: var(--safe-bottom);
+  }
 }
 
 /* Fokusrahmen für Tastaturbedienung, am Ende, damit sie alle anderen Regeln überstimmen. */
@@ -687,13 +964,26 @@ select:focus-visible,
 textarea:focus-visible,
 .btn:focus-visible,
 a:focus-visible,
+summary:focus-visible,
 .chip:has(input:focus-visible) {
   outline: 3px solid var(--c-focus);
   outline-offset: 2px;
 }
 
 .bottom-nav a:focus-visible,
-.app-header a:focus-visible {
+.app-header a:focus-visible,
+.scanner-bar a:focus-visible,
+.scanner-camera .btn:focus-visible {
   outline-color: var(--c-nav-focus);
   outline-offset: -3px;
+}
+
+/* Weißer Knopf auf Schwarz */
+.scanner-off .btn:focus-visible {
+  outline-offset: 2px;
+}
+
+.scanner-camera .scan-message .btn:focus-visible {
+  outline-color: var(--c-on-accent);
+  outline-offset: 2px;
 }

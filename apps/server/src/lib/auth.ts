@@ -117,13 +117,12 @@ export function registerSessionHook(app: FastifyInstance): void {
       // Der Browser löscht das Cookie nach der Laufzeit, die beim Setzen galt. Deshalb mit verlängern.
       reply.setCookie(SESSION_COOKIE, token, cookieOptions(app))
     }
-    const leads = await app.db.selectFrom('area_lead').select('area_id').where('user_id', '=', row.id).execute()
     request.user = {
       id: row.id,
       email: row.email,
       displayName: row.display_name,
       isOrga: row.is_orga,
-      leadAreaIds: leads.map((l) => l.area_id),
+      leadAreaIds: await loadLeadAreaIds(app.db, row.id),
     }
   })
 }
@@ -148,6 +147,21 @@ export function requireOrga(request: FastifyRequest): SessionUser {
   const user = requireUser(request)
   if (!user.isOrga) throw forbidden()
   return user
+}
+
+/** Bereiche, die eine Person im aktiven Festivaljahr leitet. Aus früheren Jahren bleiben ihre Einträge erhalten. */
+export async function loadLeadAreaIds(db: Database, userId: string): Promise<number[]> {
+  const rows = await db
+    .selectFrom('area_lead as l')
+    .innerJoin('area as a', 'a.id', 'l.area_id')
+    .innerJoin('festival as f', 'f.id', 'a.festival_id')
+    .select('l.area_id')
+    .where('l.user_id', '=', userId)
+    .where('f.is_active', '=', true)
+    .orderBy('a.sort_order')
+    .orderBy('a.id')
+    .execute()
+  return rows.map((r) => r.area_id)
 }
 
 /** Bereichsleitung des Bereichs oder zentrale Orga. */

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { sql } from 'kysely'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../src/app.js'
@@ -243,6 +244,30 @@ describe('Erinnerung vor Schichtbeginn (LH-F-50)', () => {
     expect(await scheduleShiftReminders(ctx.db, 120)).toBe(0)
 
     expect(await scheduleShiftReminders(ctx.db, 0)).toBe(0)
+  })
+
+  it('erinnert nicht, wenn die Person gerade erst freigegeben oder schon eingecheckt ist', async () => {
+    const { assignment } = await setup()
+    const change = (values: { decided_at?: string; checked_in_at?: string }) =>
+      ctx.db.updateTable('shift_assignment').set(values).where('id', '=', assignment.id).execute()
+    // Die Freigabe hat eine eigene Benachrichtigung.
+    await change({ decided_at: hoursFromNow(-0.25) })
+    expect(await scheduleShiftReminders(ctx.db, 120)).toBe(0)
+    await change({ decided_at: hoursFromNow(-3), checked_in_at: hoursFromNow(-0.1) })
+    expect(await scheduleShiftReminders(ctx.db, 120)).toBe(0)
+  })
+
+  it('verwirft die Erinnerung, wenn die Person inzwischen eingecheckt ist', async () => {
+    const { assignment } = await setup()
+    await scheduleShiftReminders(ctx.db, 120)
+    await ctx.db
+      .updateTable('shift_assignment')
+      .set({ checked_in_at: hoursFromNow(0) })
+      .where('id', '=', assignment.id)
+      .execute()
+    await deliverDue()
+    expect(ctx.mailer.sent).toHaveLength(0)
+    expect(await notifications()).toMatchObject([{ last_error: 'checked_in' }])
   })
 
   it('erinnert nicht an Schichten eines inaktiven Festivaljahres', async () => {
@@ -1669,6 +1694,58 @@ describe('Benachrichtigungen bei Ereignissen', () => {
     expect((await notifications())[0]).toMatchObject({ email_result: 'skipped', last_error: 'assignment_inactive' })
   })
 
+  it('schickt nach der Frist keine Zusage mehr, wenn die Freigabe inzwischen zurückgenommen ist', async () => {
+    const { user, assignment, shift } = await setup({ startsInHours: 72 })
+    await addDevice(ctx.db, user.id)
+    const event = { assignmentId: assignment.id, shiftId: shift.id, userId: user.id }
+    ctx.app.events.emit('assignment.decided', { ...event, approved: true })
+    await waitForNotifications(1)
+    await deliverDue()
+    expect(push.calls).toHaveLength(1)
+    const status = 'pending_approval'
+    await ctx.db.updateTable('shift_assignment').set({ status }).where('id', '=', assignment.id).execute()
+    ctx.app.events.emit('assignment.reopened', event)
+    await waitForNotifications(2)
+    await passAckDeadline()
+    await deliverDue()
+    // Den Push zur Zusage hat die Person vielleicht schon gesehen, deshalb geht die Rücknahme auch raus.
+    expect(push.calls).toHaveLength(2)
+    expect(push.calls[1]?.request.payload).toContain('Doch noch nicht bestätigt')
+    expect(await notifications()).toMatchObject([
+      { kind: 'assignment_approved', email_result: 'skipped', last_error: 'assignment_inactive' },
+      { kind: 'assignment_reopened', push_result: 'sent' },
+    ])
+    expect(ctx.mailer.sent.map((m) => m.subject).filter((s) => !s.includes('doch noch nicht'))).toEqual([])
+    // Auch die Rücknahme kommt ohne Bestätigung des Geräts zusätzlich per E-Mail.
+    await passAckDeadline()
+    await deliverDue()
+    expect(ctx.mailer.sent.map((m) => m.subject)).toEqual([expect.stringContaining('doch noch nicht bestätigt')])
+  })
+
+  it('schickt die Ersatz-E-Mail nur zur geltenden Freigabe', async () => {
+    const { user, assignment, shift } = await setup({ startsInHours: 72 })
+    await addDevice(ctx.db, user.id)
+    const approve = async (count: number) => {
+      const decided_at = new Date().toISOString()
+      await ctx.db.updateTable('shift_assignment').set({ decided_at }).where('id', '=', assignment.id).execute()
+      const event = { assignmentId: assignment.id, shiftId: shift.id, userId: user.id, approved: true }
+      ctx.app.events.emit('assignment.decided', event)
+      await waitForNotifications(count)
+      await deliverDue()
+    }
+    // Freigegeben, zurückgenommen und wieder freigegeben, bevor das Gerät etwas bestätigt hat
+    await approve(1)
+    await approve(2)
+    expect(push.calls).toHaveLength(2)
+    await passAckDeadline()
+    await deliverDue()
+    expect(await notifications()).toMatchObject([
+      { email_result: 'skipped', last_error: 'decided_again' },
+      { email_result: 'sent' },
+    ])
+    expect(ctx.mailer.sent).toHaveLength(1)
+  })
+
   it('verwirft eine Freigabe-Nachricht, wenn die Einteilung inzwischen storniert ist', async () => {
     const { user, assignment, shift } = await setup({ startsInHours: 24 })
     ctx.app.events.emit('assignment.decided', {
@@ -1821,8 +1898,8 @@ describe('Hintergrundarbeit', () => {
     expect(ctx.mailer.sent[0]?.subject).toMatch(/^Erinnerung/)
   })
 
-  it('zählt verpasste Bestätigungen und löscht alte Benachrichtigungen', async () => {
-    const { user } = await setup()
+  it('zählt verpasste Bestätigungen und löscht alte Benachrichtigungen und Scans', async () => {
+    const { user, assignment } = await setup()
     const device = await addDevice(ctx.db, user.id)
     await enqueueNotification(ctx.db, { userId: user.id, kind: 'test' })
     await deliverDue()
@@ -1832,6 +1909,17 @@ describe('Hintergrundarbeit', () => {
       .updateTable('notification')
       .set({ done_at: sql<string>`now() - interval '100 days'` })
       .where('id', '=', old ?? '')
+      .execute()
+    await ctx.db
+      .insertInto('scan_event')
+      .values({
+        client_id: randomUUID(),
+        assignment_id: assignment.id,
+        type: 'check_in',
+        scanned_at: hoursFromNow(-8 * 24),
+        scanned_by: user.id,
+        received_at: hoursFromNow(-8 * 24),
+      })
       .execute()
     const jobs = startNotificationJobs(ctx.app, { tickMs: 20 })
     try {
@@ -1844,6 +1932,7 @@ describe('Hintergrundarbeit', () => {
             .executeTakeFirst()
           expect(sub?.consecutive_unacked).toBe(1)
           expect((await notifications()).map((n) => n.id)).not.toContain(old)
+          expect(await ctx.db.selectFrom('scan_event').select('client_id').execute()).toEqual([])
         },
         { timeout: 3000 },
       )

@@ -5,8 +5,10 @@ DESOLIC-IT PROJECT 67Z782
 Helfer- und Festival-App für das Römersee Open Air: eine Eigenentwicklung als Progressive Web App (PWA) mit Schichten
 und Infos für Helfer, Steuerung für Bereichsleitungen und Orga sowie Programm und Infos für Besucher.
 
-Stand 23.12.2026: in Entwicklung. Schicht-Infos gehen per Web Push raus und zusätzlich per E-Mail, wenn Push nicht
-ankommt (LH-F-50, LH-F-52). Auf echten Geräten ist Push noch nicht getestet.
+Stand 24.12.2026: in Entwicklung. Schicht-Infos gehen per Web Push raus und zusätzlich per E-Mail, wenn Push nicht
+ankommt (LH-F-50, LH-F-52). Bereichsleitungen sehen die Besetzung ihrer Schichten, geben Eintragungen frei und checken
+Helfer per QR-Code ein, auch ohne Verbindung (LH-F-80 bis LH-F-82). Push und Kamera sind auf echten Geräten noch nicht
+getestet.
 Für den Betrieb sind Docker und Caddy als Reverse Proxy geplant, die Dateien dafür gibt es noch nicht.
 
 ## Verzeichnisse
@@ -52,7 +54,9 @@ pnpm dev
   Anfragegrenzen alle Aufrufer als eine Adresse. Lokal ist nichts einzutragen.
 - `pnpm db:seed` legt Testdaten mit erfundenen Personen an und bricht ab, wenn die Datenbank schon Daten enthält.
   `pnpm db:seed -- --reset` löscht vorher **alle** Daten. Die Testkonten und ihr Passwort gibt der Befehl am Ende
-  aus, Einzelheiten in `apps/server/src/db/seed.ts`.
+  aus, Einzelheiten in `apps/server/src/db/seed.ts`. Mit `pnpm db:seed -- --reset --live` läuft das Festival gerade:
+  So lassen sich Check-in und Übersicht der Bereichsleitung ausprobieren.
+- Die Kamera für den Scanner gibt der Browser nur über HTTPS oder auf `localhost` frei.
 - `pnpm dev` startet den Server (Port 3000 laut `.env.example`) und die Web-App unter http://localhost:5173.
   Vite leitet `/api` an den Server weiter.
 
@@ -80,7 +84,7 @@ Sie brauchen die gebaute Web-App, Testdaten und einen laufenden Server, der die 
 
 ```bash
 pnpm build
-pnpm db:seed -- --reset                          # löscht alle Daten in DATABASE_URL
+pnpm db:seed -- --reset --live                   # löscht alle Daten in DATABASE_URL
 PUBLIC_URL=http://localhost:3000 WEB_DIST_DIR=../web/dist pnpm --filter @roa/server start
 # in einem zweiten Terminal:
 pnpm --filter @roa/web exec playwright install chromium webkit   # einmalig
@@ -92,7 +96,7 @@ Die Emulation ersetzt keinen Test auf echten Geräten.
 ## Dokumentation
 
 - [Lastenheft](docs/lastenheft.md): was die App leisten soll (Entwurf, vom Verein noch zu bestätigen)
-- [Pflichtenheft](docs/pflichtenheft.md): wie die Anforderungen umgesetzt werden (Version 0.2 vom 23.12.2026 mit
+- [Pflichtenheft](docs/pflichtenheft.md): wie die Anforderungen umgesetzt werden (Version 0.3 vom 24.12.2026 mit
   der Entscheidung für die Eigenentwicklung als PWA, Architektur, Datenmodell und Stand je Anforderung)
 - [CI](docs/ci.md): Farben, Schrift und Logo von roemersee.de, ihre Umsetzung in der App und der Umgang mit Notch,
   Dynamic Island und Android-Aussparungen

@@ -50,6 +50,13 @@ describe('createQueryClient', () => {
     expect(loadShifts).not.toHaveBeenCalled()
   })
 
+  it('lädt das Konto neu, wenn die Rechte nicht mehr reichen', async () => {
+    const { qc, loadMe } = setup()
+    await failingMutation(qc, new ApiRequestError(403, 'forbidden'))
+    await settle()
+    expect(loadMe).toHaveBeenCalledTimes(1)
+  })
+
   it('hält ein falsches Passwort (ebenfalls Status 401) nicht für eine beendete Sitzung', async () => {
     const { qc, loadMe } = setup()
     await failingMutation(qc, new ApiRequestError(401, 'invalid_credentials'))

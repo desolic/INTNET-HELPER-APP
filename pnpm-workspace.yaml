@@ -4,3 +4,8 @@ packages:
 
 onlyBuiltDependencies:
   - esbuild
+
+overrides:
+  # workbox-build 7.4.1 verlangt glob 11 mit bekannten Schwachstellen (GHSA-3g3m-2fjr-6pw4, über minimatch auch
+  # GHSA-g3hv-75wg-m249 und GHSA-c859-jr93-m5j4). Betrifft nur das Bauen der App.
+  workbox-build>glob: ^14.0.9

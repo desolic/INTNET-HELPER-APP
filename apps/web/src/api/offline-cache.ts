@@ -1,9 +1,14 @@
-import { type DehydratedState, dehydrate, type QueryClient } from '@tanstack/react-query'
+import { type DehydratedState, dehydrate, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { update } from 'idb-keyval'
-import { OFFLINE_CACHE_KEY, qk } from './queries'
-import type { Me } from './types'
+import { isLostArea, OFFLINE_CACHE_KEY, qk } from './queries'
+import type { LeadArea, Me } from './types'
+
+type DehydratedQuery = DehydratedState['queries'][number]
 
 export const CACHE_BUSTER = 'v1'
+
+/** So lange bleibt die Ansicht eines Bereichs auf dem Gerät. Sie enthält Namen und Telefonnummern (LH-NF-04). */
+const LEAD_AREA_MAX_AGE_MS = 2 * 24 * 60 * 60_000
 
 interface Snapshot {
   buster: string
@@ -25,18 +30,45 @@ export async function writeOfflineCache(qc: QueryClient): Promise<void> {
   // Das Konto ist noch nicht bekannt, etwa nach einem Kontowechsel in einem anderen Tab ohne Verbindung zum Server. Der
   // andere Tab hat den Speicher schon neu gefüllt, hier gibt es nichts Besseres.
   if (me === undefined) return
-  const own = dehydrate(qc, { shouldDehydrateQuery: (query) => query.state.data !== undefined })
+  const own = dehydrate(qc, {
+    shouldDehydrateQuery: ({ queryKey, state }) =>
+      state.data !== undefined && !isExpiredLeadArea(queryKey, state.dataUpdatedAt),
+  })
   await update<unknown>(OFFLINE_CACHE_KEY, (stored) => {
     const queries = new Map(own.queries.map((query) => [query.queryHash, query]))
     for (const other of storedQueries(stored, me)) {
-      const mine = queries.get(other.queryHash)
       const loadedAt = other.state.dataUpdatedAt
+      if (isLostArea(other.queryKey, me) || isExpiredLeadArea(other.queryKey, loadedAt)) continue
+      const mine = queries.get(other.queryHash)
       // Ein Zeitpunkt in der Zukunft stammt von einer falsch gestellten Uhr und sagt nicht, was neuer ist.
       if (!mine || (mine.state.dataUpdatedAt < loadedAt && loadedAt <= Date.now())) queries.set(other.queryHash, other)
     }
-    const clientState = { ...own, queries: [...queries.values()] }
+    const clientState = { ...own, queries: [...queries.values()].map(withoutExperience) }
     return JSON.stringify({ buster: CACHE_BUSTER, timestamp: Date.now(), clientState } satisfies Snapshot)
   })
+}
+
+const isLeadArea = ([area, detail]: QueryKey) => area === qk.me[0] && detail === 'lead'
+const isExpiredLeadArea = (key: QueryKey, loadedAt: number) =>
+  isLeadArea(key) && Date.now() - loadedAt > LEAD_AREA_MAX_AGE_MS
+
+/**
+ * Entfernt nach dem Wiederherstellen Ansichten, die zu alt sind. Ohne Verbindung zeigte die App sie sonst weiter, denn
+ * writeOfflineCache() löscht sie nur aus dem gespeicherten Stand.
+ */
+export function dropExpiredLeadAreas(qc: QueryClient): void {
+  qc.removeQueries({ predicate: ({ queryKey, state }) => isExpiredLeadArea(queryKey, state.dataUpdatedAt) })
+}
+
+/** Angaben zur Erfahrung braucht die Bereichsleitung nur zum Freigeben, und das geht nur mit Verbindung. */
+function withoutExperience(query: DehydratedQuery): DehydratedQuery {
+  if (!isLeadArea(query.queryKey)) return query
+  const data = query.state.data as LeadArea
+  const shifts = data.shifts.map((s) => ({
+    ...s,
+    assignments: s.assignments.map((a) => ({ ...a, experience: null })),
+  }))
+  return { ...query, state: { ...query.state, data: { ...data, shifts } } }
 }
 
 /** Gespeicherte Abfragen dieses Kontos. Leer bei einem anderen Konto, einer anderen Fassung oder unlesbarem Inhalt. */

@@ -105,7 +105,9 @@ export async function enqueueNotification(db: Database, input: EnqueueInput): Pr
 export async function loadShiftSnapshot(
   db: Database,
   assignmentId: string,
-): Promise<(ShiftSnapshot & { status: string; userId: string }) | null> {
+): Promise<
+  (ShiftSnapshot & { status: string; userId: string; checkedInAt: string | null; decidedAt: string | null }) | null
+> {
   const row = await db
     .selectFrom('shift_assignment as x')
     .innerJoin('shift as s', 's.id', 'x.shift_id')
@@ -114,6 +116,8 @@ export async function loadShiftSnapshot(
       'x.id as assignmentId',
       'x.status',
       'x.user_id as userId',
+      'x.checked_in_at as checkedInAt',
+      'x.decided_at as decidedAt',
       's.id as shiftId',
       's.title as shiftTitle',
       's.starts_at as startsAt',
@@ -128,8 +132,9 @@ export async function loadShiftSnapshot(
 
 /**
  * Plant Erinnerungen für bestätigte Einteilungen, deren Schicht in den nächsten `leadMinutes` beginnt.
- * Keine Erinnerung, wenn die Einteilung erst innerhalb dieses Zeitfensters entstand: Dann weiß die Person Bescheid,
- * und Einteilungen durch die Orga haben eine eigene Benachrichtigung.
+ * Keine Erinnerung, wenn die Person schon eingecheckt ist oder die Einteilung erst innerhalb dieses Zeitfensters entstand
+ * oder freigegeben wurde: Dann weiß die Person Bescheid, und Einteilungen durch die Orga und Freigaben haben eine eigene
+ * Benachrichtigung.
  *
  * Wird eine Schicht verschoben, gibt es für die neue Zeit eine neue Erinnerung (Schlüssel mit Startzeit), aber mit zwei
  * Ausnahmen: wenn die Einteilung jünger ist als der Vorlauf vor der neuen Zeit, und wenn die Schicht auf eine Zeit
@@ -152,7 +157,8 @@ export async function scheduleShiftReminders(db: Database, leadMinutes: number):
     where x.status = 'confirmed'
       and s.starts_at > now()
       and s.starts_at <= now() + ${lead}
-      and x.created_at <= s.starts_at - ${lead}
+      and x.checked_in_at is null
+      and greatest(x.created_at, x.decided_at) <= s.starts_at - ${lead}
     on conflict (dedupe_key) do nothing
   `.execute(db)
   return Number(result.numAffectedRows ?? 0)
@@ -342,16 +348,38 @@ async function currentData(
   if (row.kind === 'shift_reminder') {
     const now = await loadShiftSnapshot(db, stored.assignmentId)
     if (now?.status !== 'confirmed' || now.userId !== row.user_id) return { skip: 'assignment_inactive' }
+    if (now.checkedInAt) return { skip: 'checked_in' }
     // Schicht verschoben: Für die neue Zeit gibt es eine eigene Erinnerung.
     if (new Date(now.startsAt).getTime() !== new Date(stored.startsAt).getTime()) return { skip: 'shift_moved' }
     return { data: now }
   }
   if (row.kind === 'assignment_added' || row.kind === 'assignment_approved') {
-    // Inzwischen wieder ausgetragen: Die Nachricht wäre falsch.
+    // Inzwischen wieder ausgetragen oder die Freigabe zurückgenommen: Die Nachricht wäre falsch.
     const now = await loadShiftSnapshot(db, stored.assignmentId)
-    if (!now || now.status === 'cancelled') return { skip: 'assignment_inactive' }
+    if (now?.status !== 'confirmed') return { skip: 'assignment_inactive' }
+    // Freigabe zurückgenommen und neu erteilt: Über die neue gibt es eine eigene Nachricht.
+    if (stored.decidedAt && stored.decidedAt !== now.decidedAt) return { skip: 'decided_again' }
     // Die Schicht kann inzwischen verschoben sein. Wer eingeteilt hat, steht nur in den Angaben zum Ereignis.
     return { data: { ...now, source: stored.source } }
+  }
+  if (row.kind === 'assignment_reopened') {
+    const now = await loadShiftSnapshot(db, stored.assignmentId)
+    // Inzwischen neu entschieden: Darüber gibt es eine eigene Nachricht.
+    if (now?.status !== 'pending_approval') return { skip: 'assignment_inactive' }
+    // Nur nötig, wenn die Person zuletzt eine Zusage bekommen hat. Nicht die eigene Zeile ansehen: Nach einem Push ohne
+    // Bestätigung steht dort auch schon „sent“, und die Ersatz-E-Mail fiele aus.
+    const last = await db
+      .selectFrom('notification')
+      .select('kind')
+      .where('kind', 'in', ['assignment_approved', 'assignment_reopened'])
+      .where('id', '<>', row.id)
+      .where('user_id', '=', row.user_id)
+      .where(sql<boolean>`data->>'assignmentId' = ${stored.assignmentId}`)
+      .where((eb) => eb.or([eb('push_result', '=', 'sent'), eb('email_result', '=', 'sent')]))
+      .orderBy('created_at', 'desc')
+      .limit(1)
+      .executeTakeFirst()
+    return last?.kind === 'assignment_approved' ? { data: now } : { skip: 'not_announced' }
   }
   // Ausgetragen oder abgelehnt, aber inzwischen wieder in derselben Schicht: Die Nachricht wäre überholt, und die Person
   // hielte sich für ausgetragen.

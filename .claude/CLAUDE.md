@@ -46,8 +46,9 @@ und wird nur zentral geändert.
 ## Stand der Arbeit
 
 Begonnen am 02.12.2026, fortgesetzt ab dem 03.12.2026.
-Der App-Code entsteht auf dem Branch `intnet/app-grundgeruest` und ist noch nicht gemergt.
-Auf `main` liegen Rechercheergebnisse, Lastenheft, Pflichtenheft-Gerüst und ein Testbericht.
+Auf `main` liegen seit dem 23.12.2026 das App-Grundgerüst, Lastenheft, Pflichtenheft, Rechercheergebnisse und ein
+Testbericht. Neue Teile entstehen auf eigenen Branches, zuletzt die Ansicht der Bereichsleitung auf
+`intnet/bereichsleitung-checkin`.
 Diese Datei hält fest, was recherchiert, geprüft, entschieden und noch offen ist.
 
 ## Ziel
@@ -55,7 +56,7 @@ Diese Datei hält fest, was recherchiert, geprüft, entschieden und noch offen i
 Eine Helfer- und Festival-App für das Römersee Open Air: Schichten und Infos für Helfer, Steuerung für Bereichsleitungen
 und Orga, Programm und Infos für Besucher.
 
-## Projektstand (23.12.2026)
+## Projektstand (24.12.2026)
 
 - Auftraggeber ist der Römersee Kulturverein, Auftragnehmer der Nutzer.
 - Erste Version zum Festival im **Sommer 2027**. Betrieb und Wartung mehrjährig durch den Auftragnehmer.
@@ -63,9 +64,9 @@ und Orga, Programm und Infos für Besucher.
   die letzten Ausgaben waren 2024 und 2026. Dann wäre das nächste Festival erst 2028 (Lastenheft, offener Punkt 12).
 - Anforderungen aufgenommen: [`docs/lastenheft.md`](docs/lastenheft.md) (v0.2, Entwurf vom 21.12.2026,
   Bestätigung durch den Verein steht aus).
-- Pflichtenheft: [`docs/pflichtenheft.md`](docs/pflichtenheft.md) (v0.2 vom 23.12.2026, auf dem Branch
-  `intnet/app-grundgeruest`). Es enthält die Bewertung der Lösungswege, die Entscheidung vom 10.12.2026, Architektur,
-  Datenmodell, Benachrichtigungen, Sicherheit und den Stand je Anforderung. Auf `main` liegt noch das Gerüst.
+- Pflichtenheft: [`docs/pflichtenheft.md`](docs/pflichtenheft.md) (v0.3 vom 24.12.2026). Es enthält die Bewertung der
+  Lösungswege, die Entscheidung vom 10.12.2026, Architektur, Datenmodell, Benachrichtigungen, Check-in, Sicherheit und
+  den Stand je Anforderung.
 - Kern-Anforderungen:
   - Einteilungs-Algorithmus alle 30 Minuten mit Bestätigung durch Bereichsleitung bzw. zentrale Orga,
     Annahme durch den Helfer und Notfall-Einteilung
@@ -85,7 +86,7 @@ und Orga, Programm und Infos für Besucher.
   - Notch, Dynamic Island und Android-Aussparungen werden berücksichtigt (Safe Areas).
   - Schicht-Benachrichtigungen gehen auch per E-Mail raus, falls Push bei jemandem nicht funktioniert
     (neue Anforderung LH-F-52).
-- Umgesetzt auf `intnet/app-grundgeruest`: Registrierung, Login, Passwort zurücksetzen, Schichtplan mit Eintragen
+- Umgesetzt: Registrierung, Login, Passwort zurücksetzen, Schichtplan mit Eintragen
   und Austragen, „Meine Schichten“, Profil, persönlicher QR-Code, Schicht-Infos und Erinnerungen per Web Push
   und E-Mail (LH-F-50, LH-F-52).
   Web Push ist umgesetzt (Stand 23.12.2026): Abo je Gerät im Profil, Empfangsbestätigung durch den Service Worker,
@@ -93,7 +94,10 @@ und Orga, Programm und Infos für Besucher.
   dieselbe Struktur ohne dieses Kennzeichen (`apps/server/src/lib/push.ts`).
   Geprüft mit Unit-Tests und in Chromium (Emulation).
   **Auf echten Geräten, vor allem auf dem iPhone, ist Push noch nicht getestet.**
-  Bereichsleitung, Orga-Verwaltung und Besucherteil sind noch Platzhalter.
+- Umgesetzt am 24.12.2026: Ansicht der Bereichsleitung mit Übersicht, Freigaben, Check-in und Schichtende per QR-Code
+  oder von Hand, Scans auch ohne Verbindung (LH-F-14, -30, -40, -80, -82, Teile von LH-F-31 und -81). Regeln und Grenzen
+  stehen im Pflichtenheft, Abschnitt 4.5. **Kamera und Scannen sind auf echten Geräten noch nicht getestet.**
+- Orga-Verwaltung und Besucherteil sind noch Platzhalter.
 
 ## Festival: Römersee Open Air, geprüft am 03.12.2026 auf roemersee.de
 
@@ -146,11 +150,12 @@ pnpm-Monorepo (Node ab 22 laut `package.json`, `.nvmrc` nennt 26): `apps/server`
 - `@roa/shared` wird aus `dist` geladen. Vor `pnpm dev`, `pnpm typecheck` und `pnpm test` einmal `pnpm build`
   oder `pnpm --filter @roa/shared build` ausführen.
 - Datenbank: `pnpm db:migrate`, Testdaten mit `pnpm db:seed`. Enthält die Datenbank schon Daten, verlangt der Seed
-  `pnpm db:seed -- --reset` (löscht vorher alle Daten).
+  `pnpm db:seed -- --reset` (löscht vorher alle Daten). Mit `--reset --live` läuft das Festival gerade: Die Hauptbar hat
+  eine laufende Schicht, die nächste beginnt innerhalb einer Stunde.
 - Starten: `pnpm dev` (Web auf Port 5173, leitet `/api` an den Server auf Port 3000 weiter).
 - Prüfen: `pnpm lint` (Biome), `pnpm typecheck`, `pnpm test`, `pnpm build`.
 - E2E mit Playwright in `apps/web` (`pnpm e2e`, Profile iPhone 13 und Pixel 7). Braucht einen laufenden Server mit
-  gebauter App: `pnpm build && pnpm db:seed -- --reset`, dann
+  gebauter App: `pnpm build && pnpm db:seed -- --reset --live`, dann
   `PUBLIC_URL=http://localhost:3000 WEB_DIST_DIR=../web/dist pnpm --filter @roa/server start`,
   dann `pnpm --filter @roa/web e2e` (siehe `apps/web/playwright.config.ts`). Zwischen zwei vollen Läufen etwa eine
   Minute warten, sonst lehnt der Server Anmeldungen ab (10 je Minute und IP-Adresse).
@@ -283,10 +288,11 @@ pnpm-Monorepo (Node ab 22 laut `package.json`, `.nvmrc` nennt 26): `apps/server`
 1. Offene Punkte im Lastenheft (Abschnitt 9) mit dem Nutzer bzw. Verein klären, vor allem das Festivaljahr
    (2027 oder 2028, offener Punkt 12), den Personalschlüssel und die Zeitwerte _X_.
 2. Lastenheft vom Verein bestätigen lassen.
-3. Push auf echten Geräten testen (iPhone als Web-App auf dem Homescreen, Android), dazu Icon, Statusleiste und
-   Abstände an Notch und Dynamic Island ([`docs/ci.md`](docs/ci.md), Abschnitte 5 und 6).
-4. Weitere Teile der App: Bereichsleitungs-Ansicht, QR-Check-in, Orga-Verwaltung, Besucherteil,
-   Einteilungs-Algorithmus, Chat.
+3. Push und den QR-Scanner auf echten Geräten testen (iPhone als Web-App auf dem Homescreen, Android), dazu Icon,
+   Statusleiste und Abstände an Notch und Dynamic Island ([`docs/ci.md`](docs/ci.md), Abschnitte 5 und 6). Dafür braucht
+   es eine HTTPS-Adresse.
+4. Weitere Teile der App: Orga-Verwaltung (Schichten und Bereichsleitungen anlegen), Meldungen an Bereichsleitung und
+   Orga, Besucherteil, Einteilungs-Algorithmus, Gutscheine, Chat.
 5. Deployment mit Caddy und Docker.
 
 ## Technische Notizen zum Repo
@@ -351,7 +357,24 @@ pnpm-Monorepo (Node ab 22 laut `package.json`, `.nvmrc` nennt 26): `apps/server`
 Neueste zuerst. Jede Änderung am Repo bringt ihren Eintrag im selben Commit mit. Die Commit-Kennung eines Eintrags
 wird mit der nächsten Änderung nachgetragen, weil sie vor dem Commit nicht feststeht.
 
-- **23.12.2026** Weitere Befunde aus der Prüfung behoben, auch ältere, jede Korrektur mit Test.
+- **24.12.2026** Ansicht der Bereichsleitung nach vier unabhängigen Prüfungen überarbeitet, Korrekturen am Verhalten mit
+  Test. Server: durchgehend geleistete Folgeschichten ohne Lücke, ein früherer nachgereichter Scan gewinnt, „Zurücknehmen“
+  stellt auch die Schicht davor wieder her (Migration `0005`), Freigaben lassen sich zurücknehmen. War die Zusage schon
+  verschickt, bekommt die Person dazu eine Nachricht (Migration `0006`).
+  Web-App: Scans bleiben bei Serverfehlern und mehreren Tabs erhalten, bei vollem Speicher, solange die App offen ist.
+  Abgelehnte stehen mit passendem Knopf auch auf der Startseite, bis sie erledigt sind. Scheitert ein Eintrag von Hand
+  ohne Verbindung, steht die Meldung sofort da, mehrere stehen untereinander. Zwei Codes im Bild, der Decoder kommt mit
+  einem Update der App mit, Scanner für Querformat und große Schrift, wartende Scans bleiben höchstens 3 Tage auf dem
+  Gerät. Pflichtenheft 0.3.
+  `glob` für das Bauen der App auf Version 14 gehoben, weil die von `workbox-build` verlangte Version bekannte
+  Schwachstellen hat.
+- **23.12.2026** `0dcf6d1` Zwischenstand der Ansicht für Bereichsleitungen (LH-F-14, -30, -31, -40, -80 bis -82):
+  Übersicht je Bereich mit Besetzung, Check-ins und Telefonnummern, Freigaben, QR-Scanner und Einträge von Hand. Scans
+  ohne Verbindung merkt sich das Gerät und sendet sie nach. Neue Abhängigkeit `zxing-wasm` zum Lesen der Codes.
+  Testdaten mit laufendem Festival (`pnpm db:seed -- --reset --live`). Der Schichtplan zeigt keine Schichten mehr, die
+  schon begonnen haben.
+- **23.12.2026** `c4b0370` Pull Request #2 (App-Grundgerüst) nach `main` übernommen.
+- **23.12.2026** `6530708` Weitere Befunde aus der Prüfung behoben, auch ältere, jede Korrektur mit Test.
   Server: Reihenfolge der Zustellung (erst Nachrichten ohne Push-Versuch, dann die übrigen fälligen E-Mails, darin
   jeweils Notfälle zuerst), erloschene Push-Abos 90 Tage als Hash gemerkt (Migration `0004`), Push-Abo nur mit
   gültiger Sitzung, gleichzeitige Passwortwechsel und Abmeldungen, Beenden mit offenen Verbindungen, Start nur mit

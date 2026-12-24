@@ -63,3 +63,8 @@ export function zonedToIso(day: string, time: string): string {
   const first = guess - offsetAt(guess)
   return new Date(guess - offsetAt(first)).toISOString()
 }
+
+/** Adresse zum Anrufen. In „+49 (0) 7264 …“ gilt die eingeklammerte Null nur ohne die Landesvorwahl. */
+export function telHref(phone: string): string {
+  return `tel:${phone.replace(/^(\s*(?:\+|00)[^(]*)\(0\)/, '$1').replace(/[^+\d]/g, '')}`
+}

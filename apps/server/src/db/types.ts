@@ -9,6 +9,8 @@ export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
   ? ColumnType<S, I | undefined, U>
   : ColumnType<T, T | undefined, T>;
 
+export type Int8 = ColumnType<string, bigint | number | string, bigint | number | string>;
+
 export type Json = JsonValue;
 
 export type JsonArray = JsonValue[];
@@ -179,8 +181,8 @@ export interface PushDelivery {
 }
 
 export interface PushEndpointGone {
-  subscription_hash: string;
   gone_at: Generated<string>;
+  subscription_hash: string;
 }
 
 export interface PushSubscription {
@@ -203,11 +205,12 @@ export interface PushSubscription {
 
 export interface ScanEvent {
   assignment_id: string | null;
+  before: Json | null;
   client_id: string;
   received_at: Generated<string>;
-  result: string;
   scanned_at: string;
   scanned_by: string | null;
+  seq: Generated<Int8>;
   type: string;
 }
 

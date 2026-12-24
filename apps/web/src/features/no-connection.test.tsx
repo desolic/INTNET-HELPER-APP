@@ -20,7 +20,7 @@ vi.mock('../api/client', async (importOriginal) => ({
 }))
 
 const ANSWERS: Record<string, unknown> = {
-  '/auth/me': { user: { id: '1' } },
+  '/auth/me': { user: { id: '1', leadAreaIds: [] } },
   '/festival/current': { festival: null },
   '/festival/areas': { areas: [{ id: 1, name: 'Bar' }] },
   '/me/shifts': { assignments: [] },
